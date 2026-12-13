@@ -100,6 +100,12 @@ local function isVec(v)
 end
 
 local r3d = render3d or Drawing3D
+traceLib = nil
+if type(trace) == "table" and type(trace.line) == "function" then
+    traceLib = trace
+elseif type(client) == "table" and type(client.trace_line) == "function" then
+    traceLib = { line = client.trace_line }
+end
 
 local function has(lib, name)
     return type(lib) == "table" and type(lib[name]) == "function"
@@ -1322,40 +1328,40 @@ Config.PF = {
         "aa_peek_pitch", "aa_peek_yaw", "aa_peek_range", "aa_peek_body",
         "fl", "fl_mode", "fl_limit", "fl_cut" },
     rage = { "res", "res_mode", "fast_res", "dorm", "dorm_hold", "lethal", "adapthc", "spread_guard",
-        "baimhp", "nshc", "fbaim", "res_anim", "res_pitchdesync" },
-    vis = { "wm", "ind", "kb", "stats", "thud", "island", "arrows", "logs", "kfx", "hfx", "jump", "steps", "xhair", "xhair_follow" },
+        "nshc", "fbaim", "res_anim", "res_pitchdesync" },
+    vis = { "wm", "ind", "kb", "stats", "thud", "island", "arrows", "logs", "kfx", "hfx", "jump", "steps", "xhair", "xhair_follow",
+        "hat", "hat_style", "hat_color", "hat_radius", "hat_height", "hat_op" },
 }
 
 Config.PRESETS = {
     pre_aa1 = { clear = { "aa" }, "Center jitter", {
         aa = true, aa_pitch = "Down", aa_yaw = "Center", aa_range = 55, aa_body = "Opposite",
         aa_brute = true,
-        fl = true, fl_mode = "Fluctuate", fl_limit = 14, fl_cut = true, xhair = true,
+        fl = true, fl_mode = "Fluctuate", fl_limit = 14, fl_cut = true,
     } },
     pre_aa2 = { clear = { "aa" }, "Tank", {
         aa = true, aa_pitch = "Down", aa_yaw = "Offset", aa_range = 58, aa_body = "Jitter",
         aa_brute = true,
-        fl = true, fl_mode = "Static", fl_limit = 14, fl_cut = false, xhair = true,
+        fl = true, fl_mode = "Static", fl_limit = 14, fl_cut = false,
     } },
     pre_aa3 = { clear = { "aa" }, "Skitter", {
         aa = true, aa_pitch = "Jitter", aa_yaw = "Skitter", aa_range = 60, aa_body = "Anti-brute",
         aa_brute = true,
-        fl = true, fl_mode = "Random", fl_limit = 12, fl_cut = true, xhair = true,
+        fl = true, fl_mode = "Random", fl_limit = 12, fl_cut = true,
     } },
     pre_rage1 = { clear = { "rage" }, "Safe", {
         res = true, res_mode = "Default", lethal = true, adapthc = true,
         res_anim = true, res_pitchdesync = true,
-        baimhp = false, nshc = false, xhair = true, xhair_follow = true,
+        nshc = false,
     } },
     pre_rage2 = { clear = { "rage" }, "Balanced", {
         res = true, res_mode = "Default", lethal = true, adapthc = true,
         res_anim = true, res_pitchdesync = true,
-        xhair = true, xhair_follow = true,
     } },
     pre_rage3 = { clear = { "rage" }, "Aggressive", {
         res = true, res_mode = "Default", lethal = false, adapthc = false,
         res_anim = true, res_pitchdesync = true,
-        fbaim = false, xhair = true, xhair_follow = true,
+        fbaim = false,
     } },
     pre_vis1 = { clear = { "vis" }, "Clean", {
         wm = true, ind = true, kb = true, stats = false, thud = false, island = false, arrows = false, logs = true,
@@ -1453,6 +1459,7 @@ function Menu.build()
     local tRage = newTab("Rage", "rbxassetid://10734975692")
     local tVis  = newTab("Visuals", "rbxassetid://10734975692")
     local tMisc = newTab("Misc", "rbxassetid://10734975692")
+    local tExp = newTab("Exploit", "rbxassetid://10734975692")
     local function aaOn() return cfg.aa == true end
 
     local sHome = tHome:new_section(NAME, "Left")
@@ -1493,7 +1500,7 @@ function Menu.build()
     keybind(sAA, "aa_left", "Manual left", "Toggle", "aa_manual", aaOn)
     keybind(sAA, "aa_right", "Manual right", "Toggle", "aa_manual", aaOn)
     toggle(sAA, "aa_swap", "Swap manual sides", false, "aa_manual", aaOn)
-    toggle(sAA, "aa_pose", "Static fake pose", true, "aa")
+    toggle(sAA, "aa_pose", "Static fake pose", false, "aa")
     combo(sAA, "aa_pose_side", "Fake pose side", { "Left", "Right", "Back" }, "Right", "aa_pose")
     toggle(sAA, "aa_fakepitch", "Fake pitch desync", false, "aa")
     combo(sAA, "aa_fp_mode", "Fake pitch mode", { "Down", "Up", "Jitter", "Random", "Zero" }, "Down", "aa_fakepitch")
@@ -1507,7 +1514,7 @@ function Menu.build()
     slider(sLag, "fl_limit", "Fake lag limit", 1, 14, 10, "t", "fl")
     toggle(sLag, "fl_cut", "Cut lag on target", true, "fl")
 
-    local sExp = tAA:new_section("Exploits", "Right")
+    local sExp = tExp:new_section("Exploits", "Left")
     toggle(sExp, "peek", "Double tap peek", false)
     keybind(sExp, "peek_key", "Double tap peek key", "Hold", "peek")
     slider(sExp, "peek_dmg", "Double tap damage", 1, 100, 10, "hp", "peek")
@@ -1525,6 +1532,35 @@ function Menu.build()
     toggle(sExp, "exp_flick", "Fake flick", false)
     combo(sExp, "exp_flick_mode", "Fake flick mode", { "Fast", "Slow" }, "Fast", "exp_flick")
     toggle(sExp, "exp_apex", "Apex shift (air)", false)
+    toggle(sExp, "exp_poison", "Resolver poison", false)
+    choice(sExp, "exp_poison_pitch", "Poison pitch", { "Up", "Down" }, "Up", "exp_poison")
+    toggle(sExp, "autoinv", "Auto inverter", false)
+    choice(sExp, "autoinv_mode", "Auto inverter mode", { "On damage", "On my shot", "Timed" }, "On damage", "autoinv")
+    slider(sExp, "autoinv_ms", "Auto inverter interval", 60, 500, 150, "ms", "autoinv")
+    toggle(sExp, "exp_hideshots", "Hide shots", false)
+    toggle(sExp, "exp_defburst", "Defensive burst", false)
+    choice(sExp, "exp_defburst_trig", "Burst trigger", { "On shot", "Manual" }, "On shot", "exp_defburst")
+    keybind(sExp, "exp_defburst_key", "Defensive burst key", "Toggle", "exp_defburst")
+    toggle(sExp, "exp_dodge", "Dodge teleport", false)
+    toggle(sExp, "exp_blink", "Shift blink", false)
+    keybind(sExp, "exp_blink_key", "Shift blink key", "Toggle", "exp_blink")
+    toggle(sExp, "exp_freestand", "Freestanding desync", false)
+    toggle(sExp, "exp_knifedt", "Knife DT shift", false)
+
+    local sPeek = tExp:new_section("AI peek", "Right")
+    toggle(sPeek, "ai_peek", "AI peek", false)
+    keybind(sPeek, "ai_peek_key", "AI peek key", "Hold", "ai_peek")
+    slider(sPeek, "ai_peek_range", "AI peek range", 4, 22, 12, "st", "ai_peek")
+    slider(sPeek, "ai_peek_dmg", "AI peek min damage", 1, 60, 15, "hp", "ai_peek")
+    slider(sPeek, "ai_peek_step", "AI peek step", 1, 4, 1, "st", "ai_peek")
+    toggle(sPeek, "ai_peek_headonly", "AI peek head only", true, "ai_peek")
+    toggle(sPeek, "ai_peek_wallbang", "AI peek wallbang", true, "ai_peek")
+    toggle(sPeek, "ai_peek_predict", "AI peek predict", true, "ai_peek")
+    toggle(sPeek, "ai_peek_refine", "AI peek refine", true, "ai_peek")
+    toggle(sPeek, "ai_peek_brake", "AI peek brake", true, "ai_peek")
+    toggle(sPeek, "ai_peek_radial", "AI peek radial", true, "ai_peek")
+    toggle(sPeek, "ai_peek_waitdt", "AI peek wait DT", false, "ai_peek")
+    toggle(sPeek, "ai_peek_teleport", "AI peek teleport back", false, "ai_peek")
 
     local sDef = tAA:new_section("Defensive", "Right")
     toggle(sDef, "aa_def", "Defensive AA", false)
@@ -1540,7 +1576,7 @@ function Menu.build()
 
     local sRes = tRage:new_section("Resolver", "Left")
     toggle(sRes, "res", "Resolver", true)
-    choice(sRes, "res_mode", "Resolver mode", { "Default", "Alternative" }, "Default", "res")
+    choice(sRes, "res_mode", "Resolver mode", { "Default", "Adaptive" }, "Default", "res")
     toggle(sRes, "fast_res", "Fast resolving", false, "res")
     toggle(sRes, "dorm", "Dormant aimbot", false, "res")
     slider(sRes, "dorm_hold", "Dormant hold", 1, 10, 4, "s", "dorm")
@@ -1593,6 +1629,12 @@ function Menu.build()
     toggle(sWorld, "steps", "Step rings", false)
     slider(sWorld, "fx_lift", "Ring height offset", -3, 8, 3, "st", "jump")
     slider(sWorld, "jump_vy", "Jump detect velocity", 10, 40, 20, "v", "jump")
+    toggle(sWorld, "hat", "China hat", false)
+    combo(sWorld, "hat_style", "Hat style", { "Cone", "Disc", "Halo" }, "Cone", "hat")
+    combo(sWorld, "hat_color", "Hat color", { "Theme", "Rainbow", "Pulse" }, "Theme", "hat")
+    slider(sWorld, "hat_radius", "Hat radius", 8, 30, 15, "", "hat")
+    slider(sWorld, "hat_height", "Hat height", 3, 18, 7, "", "hat")
+    slider(sWorld, "hat_op", "Hat opacity", 10, 100, 55, "%", "hat")
     toggle(sWorld, "traj", "Trajectory prediction", false)
     slider(sWorld, "traj_ticks", "Prediction ticks", 4, 32, 16, "t", "traj")
 
@@ -1645,6 +1687,761 @@ Cloud.err = ""
 Cloud.fetched = 0
 Cloud.saved = 0
 
+do
+local PK = {
+    phase = "idle", origin = nil, dest = nil, destEyeY = nil, floorY = nil,
+    eyeH = 4.5, target = nil, hitPoint = nil, hitDmg = 0, pred = false,
+    lastGoodPos = nil, lastGoodOrigin = nil, job = nil, brakeUntil = 0,
+    deadline = 0, arrivedAt = nil, lost = 0, stuckAt = nil, outStuckAt = nil,
+    fired = false, firstShotAt = nil, retreatAt = 0, teleported = false,
+    dmgForce = nil, waitReason = nil, kw = false, ka = false, ks = false, kd = false,
+    vim = nil, vimTried = false, prevPos = nil, prevAt = 0, velX = 0, velZ = 0,
+    wsOk = false, rayP = nil, prioP = nil,
+}
+Rage.aiPeekState = PK
+
+local function hVec(v) return Vector3.new(v.X, 0, v.Z) end
+local function hLen(v) local x, z = v.X, v.Z return math_sqrt(x * x + z * z) end
+local function hUnit(v)
+    local m = hLen(v)
+    if m < 0.001 then return Vector3.new(0, 0, -1) end
+    return Vector3.new(v.X / m, 0, v.Z / m)
+end
+
+local function camVectors()
+    local cf = nil
+    pcall(function() cf = workspace.CurrentCamera.CFrame end)
+    if cf == nil then return nil, nil, nil end
+    local okL, look = pcall(function() return cf.LookVector end)
+    local okP, pos = pcall(function() return cf.Position end)
+    if not okL or look == nil or not isVec(look) then return nil, nil, nil end
+    local lookH = hUnit(look)
+    local rightH = Vector3.new(-lookH.Z, 0, lookH.X)
+    return lookH, rightH, (okP and isVec(pos)) and pos or nil
+end
+
+local function charFilter()
+    local list = {}
+    local lp = entity.get_local_player()
+    if lp ~= nil then
+        local okC, ch = pcall(function() return lp.Character end)
+        if okC and ch ~= nil then list[#list + 1] = ch end
+    end
+    if get_enemies ~= nil then
+        local okL, enemies = pcall(get_enemies)
+        if okL and type(enemies) == "table" then
+            for i = 1, #enemies do
+                local inf = get_info(enemies[i])
+                if type(inf) == "table" and (inf.character or inf.model) ~= nil then
+                    list[#list + 1] = inf.character or inf.model
+                end
+            end
+        end
+    end
+    return list
+end
+
+local function wsRay(from, dirVec)
+    if PK.rayP == nil then
+        local okP, rp = pcall(function()
+            local p = RaycastParams.new()
+            p.FilterType = Enum.RaycastFilterType.Exclude
+            p.FilterDescendantsInstances = charFilter()
+            return p
+        end)
+        PK.rayP = (okP and rp) or false
+    end
+    if PK.rayP == false then return nil, false end
+    local ok, res = pcall(function() return workspace:Raycast(from, dirVec, PK.rayP) end)
+    if not ok then PK.rayP = false return nil, false end
+    PK.wsOk = true
+    return res, true
+end
+
+local function losClear(from, to)
+    local d = to - from
+    if d.Magnitude < 0.05 then return true end
+    local hit, okR = wsRay(from, d)
+    if okR then
+        if hit == nil then return true end
+        local okH, hp = pcall(function() return hit.Position end)
+        if okH and hp ~= nil and isVec(hp) then return (hp - to).Magnitude <= 0.8 end
+        return false
+    end
+    if traceLib ~= nil then
+        local okT, f = pcall(traceLib.line, from, to)
+        if okT and type(f) == "number" then return f >= 0.99 end
+    end
+    return nil
+end
+
+local function tracePath(fromFeet, candFeet)
+    local floorY = candFeet.Y
+    local hit, okR = wsRay(Vector3.new(candFeet.X, candFeet.Y + 4.5, candFeet.Z), Vector3.new(0, -9.5, 0))
+    if okR then
+        if hit == nil then return false, nil, false end
+        local okH, hp = pcall(function() return hit.Position end)
+        if not okH or hp == nil or not isVec(hp) then return false, nil, false end
+        floorY = hp.Y
+        local base = PK.floorY or fromFeet.Y
+        if math_abs(floorY - base) > 4.5 then return false, nil, false end
+    end
+    local delta = hVec(candFeet - fromFeet)
+    local dist = delta.Magnitude
+    if dist > 0.2 then
+        local base = PK.floorY or fromFeet.Y
+        local slope = Vector3.new(delta.X, floorY - base, delta.Z)
+        local heights = { 1.85, 3.6 }
+        for hi = 1, 2 do
+            local from = Vector3.new(fromFeet.X, base + heights[hi], fromFeet.Z)
+            local c = losClear(from, from + slope)
+            if c == false then return false, nil, true end
+        end
+        if dist > 0.6 then
+            local inv = 1 / dist
+            local px, pz = -delta.Z * inv * 0.45, delta.X * inv * 0.45
+            local from1 = Vector3.new(fromFeet.X + px, base + 2.4, fromFeet.Z + pz)
+            local from2 = Vector3.new(fromFeet.X - px, base + 2.4, fromFeet.Z - pz)
+            if losClear(from1, from1 + slope) == false then return false, nil, true end
+            if losClear(from2, from2 + slope) == false then return false, nil, true end
+        end
+    end
+    return true, floorY, false
+end
+
+local getVel = has(entity, "get_player_velocity") and entity.get_player_velocity or nil
+
+local function collectTargets(origin)
+    local out = {}
+    if get_enemies == nil then return out end
+    local okL, enemies = pcall(get_enemies)
+    if not okL or type(enemies) ~= "table" then return out end
+    local lookH, _, camPos = camVectors()
+    local eyeRef = camPos or origin
+    local predict = cfg.ai_peek_predict == true
+    local horizon = 0
+    if predict then
+        local lat = 0.04
+        if has(client, "latency") then
+            local okLa, v = pcall(client.latency)
+            if okLa and type(v) == "number" then lat = v end
+        end
+        horizon = lat * 0.5 + 0.14
+        if horizon < 0.08 then horizon = 0.08 elseif horizon > 0.28 then horizon = 0.28 end
+    end
+    for i = 1, #enemies do
+        local p = enemies[i]
+        if p ~= nil then
+            local inf = get_info(p)
+            if type(inf) == "table" and inf.is_alive ~= false and (inf.health or 100) > 0 then
+                local okH, head = pcall(get_hitbox, p, "head")
+                if okH and head ~= nil and isVec(head) then
+                    local dist = (head - origin).Magnitude
+                    if dist > 1 and dist <= 260 then
+                        local _, chest = pcall(get_hitbox, p, "chest")
+                        local _, pelvis = pcall(get_hitbox, p, "pelvis")
+                        local vel = Vector3.new(0, 0, 0)
+                        if getVel ~= nil then
+                            local okV, v = pcall(getVel, p)
+                            if okV and v ~= nil and isVec(v) then vel = v end
+                        end
+                        local rayDist = dist
+                        if lookH ~= nil then
+                            local rel = head - eyeRef
+                            local along = rel:Dot(lookH)
+                            local perp = (rel - lookH * math_max(0, along)).Magnitude
+                            rayDist = perp
+                            if along < 0 then rayDist = rayDist + 200 end
+                        end
+                        if has(rage, "get_target") then
+                            local okT, tgt = pcall(rage.get_target)
+                            if okT and tgt ~= nil and (tgt == p or (type(tgt) == "table" and tgt.player == p)) then
+                                rayDist = rayDist - 120
+                            end
+                        end
+                        local shift = Vector3.new(0, 0, 0)
+                        if predict and horizon > 0 then
+                            local hv = hVec(vel)
+                            if hv.Magnitude >= 3.5 or math_abs(vel.Y) >= 4 then
+                                shift = Vector3.new(hv.X * horizon, 0, hv.Z * horizon)
+                                if shift.Magnitude > 7.5 then shift = shift.Unit * 7.5 end
+                            end
+                        end
+                        out[#out + 1] = {
+                            p = p, hp = inf.health or 100, vel = vel,
+                            rawHead = head, head = head + shift,
+                            chest = (chest ~= nil and isVec(chest)) and chest or nil,
+                            predChest = (chest ~= nil and isVec(chest)) and (chest + shift) or nil,
+                            pelvis = (pelvis ~= nil and isVec(pelvis)) and pelvis or nil,
+                            moving = shift.Magnitude > 0.55, rayDist = rayDist,
+                        }
+                    end
+                end
+            end
+        end
+    end
+    table.sort(out, function(a, b) return a.rayDist < b.rayDist end)
+    return out
+end
+
+local function selectCandidate(eye, targets)
+    local minDmg = cfg.ai_peek_dmg or 15
+    local headOnly = cfg.ai_peek_headonly ~= false
+    local predict = cfg.ai_peek_predict == true
+    local bestScore, bestT, bestAim, bestPred = 0, nil, nil, false
+    local n = #targets
+    if n > 5 then n = 5 end
+    for i = 1, n do
+        local t = targets[i]
+        local sc, aim, pred = 0, t.rawHead, false
+        if losClear(eye, t.rawHead) == true then
+            sc = 100
+        else
+            local rel = hVec(t.rawHead - eye)
+            local side = Vector3.new(1, 0, 0)
+            if rel.Magnitude > 0.01 then side = hUnit(Vector3.new(-rel.Z, 0, rel.X)) end
+            local probes = { t.rawHead + Vector3.new(0, 0.58, 0), t.rawHead + side * 0.55, t.rawHead - side * 0.55 }
+            for k = 1, 3 do
+                if losClear(eye, probes[k]) == true then sc, aim = 100, probes[k] break end
+            end
+            if sc < minDmg and predict and t.moving then
+                if losClear(eye, t.head) == true then
+                    sc, aim, pred = 100, t.head, true
+                elseif losClear(eye, t.head + Vector3.new(0, 0.5, 0)) == true then
+                    sc, aim, pred = 100, t.head + Vector3.new(0, 0.5, 0), true
+                end
+            end
+        end
+        local lowHp = t.hp <= 78
+        if (not headOnly or lowHp) and sc < minDmg and not (sc > 0 and sc >= t.hp) then
+            local bodyScore = lowHp and math_max(t.hp + 25, 95) or 60
+            if t.chest ~= nil and losClear(eye, t.chest) == true then
+                sc, aim, pred = math_max(sc, bodyScore), t.chest, false
+            elseif t.pelvis ~= nil and losClear(eye, t.pelvis) == true then
+                sc, aim, pred = math_max(sc, bodyScore), t.pelvis, false
+            elseif predict and t.moving and t.predChest ~= nil and losClear(eye, t.predChest) == true then
+                sc, aim, pred = math_max(sc, bodyScore), t.predChest, true
+            end
+        end
+        if (sc >= minDmg or (sc > 0 and sc >= t.hp)) and sc > bestScore then
+            bestScore, bestT, bestAim, bestPred = sc, t, aim, pred
+        end
+    end
+    return bestScore, bestT, bestAim, bestPred
+end
+
+local function wallbangDamage(eye, t)
+    if cfg.ai_peek_wallbang == false then return 0, nil end
+    if not has(rage, "get_damage") then return 0, nil end
+    local minDmg = cfg.ai_peek_dmg or 15
+    local headOnly = cfg.ai_peek_headonly ~= false
+    local best, aim = 0, t.rawHead
+    local okD, d = pcall(rage.get_damage, eye, t.p, "head")
+    if okD and type(d) == "number" and d > best then best, aim = d, t.rawHead end
+    if (not headOnly or t.hp <= 78) and best < minDmg and not (best > 0 and best >= t.hp) then
+        local okC, dc = pcall(rage.get_damage, eye, t.p, "chest")
+        if okC and type(dc) == "number" and dc > best then
+            best, aim = dc, t.chest or t.rawHead
+        end
+    end
+    return best, aim
+end
+
+local function finishCandidate(origin, dir, candFeet, dist, floorY, target, aim, pred, job, isWb, score)
+    local minDmg = cfg.ai_peek_dmg or 15
+    local dest, destFloor, destAim, destPred, destScore = candFeet, floorY, aim, pred, score
+    if not isWb and cfg.ai_peek_refine == true and dist > 0.75 then
+        local step = job and job.step or 1
+        local lo = dist <= 1.01 and 0.25 or math_max(0.4, dist - step)
+        local hi = dist
+        for _ = 1, 3 do
+            local mid = (lo + hi) * 0.5
+            local pos = origin + dir * mid
+            local okP, fl = tracePath(origin, pos)
+            if okP then
+                local sc2, t2, aim2, pred2 = selectCandidate(Vector3.new(pos.X, fl + PK.eyeH, pos.Z), job.enemies)
+                if t2 ~= nil and (sc2 >= minDmg or (sc2 > 0 and sc2 >= t2.hp)) then
+                    hi, dest, destFloor, destAim, destPred, destScore = mid, pos, fl, aim2, pred2, sc2
+                    target = t2
+                else
+                    lo = mid
+                end
+            else
+                lo = mid
+            end
+        end
+    end
+    local maxD = job and job.maxD or (cfg.ai_peek_range or 12)
+    local ext = math_min(maxD, dist + 0.52)
+    if ext > dist + 0.05 then
+        local pos = origin + dir * ext
+        local okP, fl = tracePath(origin, pos)
+        if okP then
+            local eye = Vector3.new(pos.X, fl + PK.eyeH, pos.Z)
+            if isWb then
+                local dw, aimW = wallbangDamage(eye, target)
+                if dw >= minDmg or (dw > 0 and dw >= target.hp) then
+                    dest, destFloor, destAim, destScore = pos, fl, aimW, dw
+                end
+            else
+                local sc2, t2, aim2, pred2 = selectCandidate(eye, job.enemies)
+                if t2 ~= nil and (sc2 >= minDmg or (sc2 > 0 and sc2 >= t2.hp)) then
+                    dest, destFloor, destAim, destPred, destScore, target = pos, fl, aim2, pred2, sc2, t2
+                end
+            end
+        end
+    end
+    return dest, target, destAim, destFloor + PK.eyeH, destPred, destScore
+end
+
+local function updateScan(origin, now)
+    local job = PK.job
+    if job == nil or job.done or (now - job.startedAt) >= 0.14 then
+        if job ~= nil and job.done and now < job.restartAt then return nil end
+        local targets = collectTargets(origin)
+        if #targets == 0 then
+            PK.job = nil
+            PK.waitReason = "NO TARGET"
+            return nil
+        end
+        PK.waitReason = nil
+        local range = cfg.ai_peek_range or 12
+        if range < 3 then range = 3 elseif range > 22 then range = 22 end
+        if PK.lastGoodPos ~= nil and PK.lastGoodOrigin ~= nil
+            and hLen(PK.lastGoodOrigin - origin) <= 0.8 then
+            local dGood = hLen(PK.lastGoodPos - origin)
+            if dGood >= 0.4 and dGood <= range + 0.35 then
+                local okP, fl = tracePath(origin, PK.lastGoodPos)
+                if okP then
+                    local eye = Vector3.new(PK.lastGoodPos.X, fl + PK.eyeH, PK.lastGoodPos.Z)
+                    local sc, t, aim, pred = selectCandidate(eye, targets)
+                    if t ~= nil then
+                        PK.job = nil
+                        return PK.lastGoodPos, t, aim, fl + PK.eyeH, pred, sc
+                    end
+                    if cfg.ai_peek_wallbang ~= false and targets[1] ~= nil then
+                        local dw, aimW = wallbangDamage(eye, targets[1])
+                        if dw >= (cfg.ai_peek_dmg or 15) or (dw > 0 and dw >= targets[1].hp) then
+                            PK.job = nil
+                            return PK.lastGoodPos, targets[1], aimW, fl + PK.eyeH, false, dw
+                        end
+                    end
+                end
+            end
+        end
+        local lookH, rightH = camVectors()
+        if rightH == nil then return nil end
+        local fwdH = lookH
+        local rel = hVec(targets[1].rawHead - origin)
+        local sR = rel:Dot(rightH) >= 0 and 1 or -1
+        local sF = rel:Dot(fwdH) >= 0 and 1 or -1
+        local tR, aR = rightH * sR, rightH * -sR
+        local tF, aF = fwdH * sF, fwdH * -sF
+        local dirs
+        if cfg.ai_peek_radial ~= false then
+            dirs = { tR, aR, hUnit(tR + tF), hUnit(aR + tF), hUnit(tR + aF), hUnit(aR + aF), tF, aF }
+        else
+            dirs = { tR, aR }
+        end
+        local step = cfg.ai_peek_step or 1
+        if step < 1 then step = 1 elseif step > 4 then step = 4 end
+        local dists = {}
+        if step == 1 and range >= 1 then dists[1] = 0.75 elseif range >= 1 then dists[1] = 1.0 end
+        local dd = step
+        while dd <= range do dists[#dists + 1] = dd dd = dd + step end
+        if #dists == 0 or dists[#dists] < range - 0.25 then dists[#dists + 1] = range end
+        job = {
+            enemies = targets, dirs = dirs, dists = dists, blockedDir = {},
+            standCache = {}, maxD = range, step = step,
+            dIdx = 1, dirIdx = 1, pass = 1, startedAt = now, done = false, restartAt = 0,
+        }
+        PK.job = job
+    end
+    local wbOn = cfg.ai_peek_wallbang ~= false and has(rage, "get_damage")
+    local t0 = clock()
+    local checks, wbChecks = 0, 0
+    while not job.done and checks < 40 and (clock() - t0) < 0.0038 do
+        if job.pass == 2 and wbChecks >= 5 then break end
+        local dI, dirI = job.dIdx, job.dirIdx
+        local dist = job.dists[dI]
+        local dir = job.dirs[dirI]
+        job.dirIdx = dirI + 1
+        if job.dirIdx > #job.dirs then
+            job.dirIdx = 1
+            job.dIdx = dI + 1
+            if job.dIdx > #job.dists then
+                if job.pass == 1 and wbOn and job.enemies[1] ~= nil then
+                    job.pass = 2
+                    job.dIdx = (job.dists[1] == 1.0 and #job.dists > 1) and 2 or 1
+                    job.dirIdx = 1
+                else
+                    job.done = true
+                    job.restartAt = now + 0.002
+                end
+            end
+        end
+        if not job.blockedDir[dirI] then
+            local ckey = dI * 16 + dirI
+            local cached = job.standCache[ckey]
+            local okP, candFeet, floorY = false, nil, nil
+            if cached == nil then
+                candFeet = origin + dir * dist
+                local blocked
+                okP, floorY, blocked = tracePath(origin, candFeet)
+                if blocked then
+                    job.blockedDir[dirI] = true
+                    job.standCache[ckey] = false
+                elseif okP then
+                    job.standCache[ckey] = { candFeet, floorY }
+                else
+                    job.standCache[ckey] = false
+                end
+            elseif cached then
+                okP, candFeet, floorY = true, cached[1], cached[2]
+            end
+            if okP then
+                checks = checks + 1
+                local eye = Vector3.new(candFeet.X, floorY + PK.eyeH, candFeet.Z)
+                if job.pass == 1 then
+                    local sc, t, aim, pred = selectCandidate(eye, job.enemies)
+                    if t ~= nil then
+                        PK.job = nil
+                        return finishCandidate(origin, dir, candFeet, dist, floorY, t, aim, pred, job, false, sc)
+                    end
+                elseif dist >= 2 or dI == #job.dists then
+                    wbChecks = wbChecks + 1
+                    local nE = #job.enemies
+                    if nE > 3 then nE = 3 end
+                    for ei = 1, nE do
+                        local t = job.enemies[ei]
+                        local dw, aimW = wallbangDamage(eye, t)
+                        if dw >= (cfg.ai_peek_dmg or 15) or (dw > 0 and dw >= t.hp) then
+                            PK.job = nil
+                            return finishCandidate(origin, dir, candFeet, dist, floorY, t, aimW, false, job, true, dw)
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return nil
+end
+
+local function setKey(code, down)
+    local okV = false
+    if not PK.vimTried then
+        PK.vimTried = true
+        pcall(function()
+            local vim = game:GetService("VirtualInputManager")
+            if vim ~= nil and vim.SendKeyEvent ~= nil then PK.vim = vim end
+        end)
+    end
+    if PK.vim ~= nil then
+        okV = pcall(function()
+            PK.vim:SendKeyEvent(down, Enum.KeyCode[code], false, game)
+        end)
+    end
+    if not okV then
+        if down then
+            if type(keypress) == "function" then pcall(keypress, code) end
+        else
+            if type(keyrelease) == "function" then pcall(keyrelease, code) end
+        end
+    end
+end
+
+local function setKeys(w, a, s, d)
+    if w ~= PK.kw then PK.kw = w setKey("W", w) end
+    if a ~= PK.ka then PK.ka = a setKey("A", a) end
+    if s ~= PK.ks then PK.ks = s setKey("S", s) end
+    if d ~= PK.kd then PK.kd = d setKey("D", d) end
+end
+
+local function releaseKeys() setKeys(false, false, false, false) end
+
+local function steer(now, feet, dest, arriveR, isReturn)
+    local delta = hVec(dest - feet)
+    local dist = delta.Magnitude
+    local lookH, rightH = camVectors()
+    if rightH == nil then releaseKeys() return true end
+    local velH = Vector3.new(PK.velX, 0, PK.velZ)
+    local speed = velH.Magnitude
+    if dist <= arriveR then
+        if isReturn then
+            if speed > 3.2 then
+                local vu = velH.Unit
+                local vr, vf = vu:Dot(rightH), vu:Dot(lookH)
+                local uR = math_abs(vf) > 0.30 * math_abs(vr)
+                local uF = math_abs(vr) > 0.30 * math_abs(vf)
+                setKeys(uR and vf <= 0, uF and vr > 0, uR and vf > 0, uF and vr <= 0)
+                return false
+            end
+            releaseKeys()
+            return true
+        end
+        if speed <= 1.8 then PK.brakeUntil = 0 releaseKeys() return true end
+        if cfg.ai_peek_brake ~= false and speed > 2.4 and PK.brakeUntil == 0 then
+            PK.brakeUntil = now + 0.055
+        end
+        if now < PK.brakeUntil and speed > 0.5 then
+            local vu = velH.Unit
+            local vr, vf = vu:Dot(rightH), vu:Dot(lookH)
+            local uR = math_abs(vf) > 0.45 * math_abs(vr)
+            local uF = math_abs(vr) > 0.45 * math_abs(vf)
+            setKeys(uR and vf <= 0, uF and vr > 0, uR and vf > 0, uF and vr <= 0)
+            return false
+        end
+        releaseKeys()
+        return true
+    end
+    PK.brakeUntil = 0
+    if not isReturn then
+        local toward = 0
+        if dist > 0.01 and speed > 0 then toward = velH:Dot(delta.Unit) end
+        if cfg.ai_peek_brake ~= false and toward > 6 then
+            local zone = arriveR + math_min(math_max(toward * 0.042, 0), 0.75)
+            if dist <= zone then
+                local vu = velH.Unit
+                local vr, vf = vu:Dot(rightH), vu:Dot(lookH)
+                local uR = math_abs(vf) > 0.40 * math_abs(vr)
+                local uF = math_abs(vr) > 0.40 * math_abs(vf)
+                setKeys(uR and vf <= 0, uF and vr > 0, uR and vf > 0, uF and vr <= 0)
+                return false
+            end
+        end
+    end
+    if isReturn and dist < 1.2 and speed > 10.5 then
+        local vu = velH.Unit
+        local vr, vf = vu:Dot(rightH), vu:Dot(lookH)
+        local uR = math_abs(vf) > 0.35 * math_abs(vr)
+        local uF = math_abs(vr) > 0.35 * math_abs(vf)
+        setKeys(uR and vf <= 0, uF and vr > 0, uR and vf > 0, uF and vr <= 0)
+        return false
+    end
+    local dirU = delta.Unit
+    local dr, df = dirU:Dot(rightH), dirU:Dot(lookH)
+    local ratio = (isReturn and dist < 2.2) and 0.22 or 0.35
+    local uL = math_abs(df) > ratio * math_abs(dr)
+    local uR2 = math_abs(dr) > ratio * math_abs(df)
+    setKeys(uL and df > 0, uR2 and dr <= 0, uL and df <= 0, uR2 and dr > 0)
+    return false
+end
+
+local function setPrio(p)
+    if PK.prioP == p then return end
+    if PK.prioP ~= nil and plist_set ~= nil then
+        pcall(plist_set, PK.prioP, "High priority", false)
+    end
+    PK.prioP = p
+    if p ~= nil and plist_set ~= nil then
+        pcall(plist_set, p, "High priority", true)
+    end
+end
+
+local function toIdle()
+    setPrio(nil)
+    PK.phase = "idle"
+    PK.origin, PK.dest, PK.destEyeY = nil, nil, nil
+    PK.target, PK.hitPoint, PK.hitDmg, PK.pred = nil, nil, 0, false
+    PK.fired, PK.firstShotAt = false, nil
+    PK.brakeUntil, PK.lost, PK.stuckAt, PK.outStuckAt, PK.arrivedAt = 0, 0, nil, nil, nil
+    PK.job, PK.waitReason, PK.dmgForce = nil, nil, nil
+    PK.lastGoodPos, PK.lastGoodOrigin = nil, nil
+    releaseKeys()
+end
+
+local function toReturn(now, feet)
+    setPrio(nil)
+    PK.dmgForce = nil
+    PK.phase = "return"
+    PK.retreatAt = now
+    PK.teleported = false
+    PK.brakeUntil, PK.stuckAt, PK.outStuckAt, PK.arrivedAt = 0, nil, nil, nil
+    local back = feet ~= nil and PK.origin ~= nil and hLen(feet - PK.origin) or 6
+    PK.deadline = now + math_max(1.25, back / 8 + 0.65)
+end
+
+local function feetOf(lp)
+    local okP, origin = pcall(get_hitbox, lp, "root")
+    if okP and origin ~= nil and isVec(origin) then return origin end
+    local fx, fy, fz = Me.feet(clock())
+    if fx == nil then return nil end
+    return Vector3.new(fx, fy, fz)
+end
+
+local function trackVel(feet, now)
+    if PK.prevPos ~= nil and now > PK.prevAt then
+        local dt = now - PK.prevAt
+        if dt > 0.001 and dt < 0.5 then
+            PK.velX = (feet.X - PK.prevPos.X) / dt
+            PK.velZ = (feet.Z - PK.prevPos.Z) / dt
+        end
+    end
+    PK.prevPos, PK.prevAt = feet, now
+end
+
+local function applyPeekDamage()
+    local want = cfg.ai_peek_dmg or 15
+    local t = PK.target
+    if t ~= nil then
+        local inf = get_info(t)
+        local hp = type(inf) == "table" and inf.health or nil
+        if type(hp) == "number" and hp > 0 and hp < want then want = math_ceil(hp) end
+    end
+    PK.dmgForce = want
+end
+
+function Rage.aiPeekShot()
+    if PK.phase ~= "out" then return end
+    local now = clock()
+    local waitDt = cfg.ai_peek_waitdt == true and has(rage, "is_dt_active") and has(rage, "is_dt_shifting")
+    if waitDt then
+        local okA, act = pcall(rage.is_dt_active)
+        local okS, sh = pcall(rage.is_dt_shifting)
+        if okA and act == true and okS and sh == true and PK.firstShotAt == nil then
+            PK.firstShotAt = now
+            return
+        end
+    end
+    PK.fired = true
+end
+
+function Rage.aiPeekTick()
+    if cfg.ai_peek ~= true then
+        if PK.phase ~= "idle" then toIdle() end
+        return
+    end
+    local now = clock()
+    local held = Bind.ai_peek_key == true
+    local lp = entity and entity.get_local_player and entity.get_local_player()
+    if lp == nil or get_hitbox == nil then
+        if PK.phase ~= "idle" then toIdle() end
+        return
+    end
+    local feet = feetOf(lp)
+    if feet == nil then return end
+    trackVel(feet, now)
+    if PK.phase == "idle" or PK.floorY == nil then
+        PK.floorY = feet.Y
+        local okH, head = pcall(get_hitbox, lp, "head")
+        if okH and head ~= nil and isVec(head) then
+            local eh = head.Y - feet.Y
+            if eh > 2.2 and eh < 5.5 then PK.eyeH = eh end
+        end
+    end
+
+    if PK.phase == "idle" then
+        if not held then return end
+        PK.origin = feet
+        PK.floorY = feet.Y
+        PK.phase = "scan"
+        PK.fired, PK.firstShotAt, PK.lost = false, nil, 0
+        PK.arrivedAt, PK.stuckAt, PK.outStuckAt = nil, nil, nil
+        PK.job = nil
+    end
+
+    if PK.phase == "scan" then
+        if not held then toIdle() return end
+        if PK.floorY == nil or hLen(feet - PK.origin) > 0.25 then PK.floorY = feet.Y end
+        local dest, t, aim, eyeY, pred, score = updateScan(PK.origin, now)
+        if dest ~= nil and t ~= nil then
+            PK.dest, PK.destEyeY = dest, eyeY
+            PK.lastGoodPos, PK.lastGoodOrigin = dest, PK.origin
+            PK.target, PK.hitPoint, PK.hitDmg, PK.pred = t.p, aim, score, pred == true
+            PK.markAt = now
+            PK.phase = "out"
+            PK.deadline = now + math_max(0.90, hLen(dest - feet) / 12 + 0.42)
+            PK.lost, PK.arrivedAt = 0, nil
+            setPrio(t.p)
+            applyPeekDamage()
+            steer(now, feet, dest, 0.55, false)
+        end
+        return
+    end
+
+    if PK.phase == "out" then
+        if PK.firstShotAt ~= nil and not PK.fired and (now - PK.firstShotAt) >= 0.09 then
+            PK.fired = true
+        end
+        local bail = not held or PK.fired
+        local tAlive = false
+        if PK.target ~= nil then
+            local inf = get_info(PK.target)
+            if type(inf) == "table" and inf.is_alive ~= false and (inf.health or 100) > 0 then
+                tAlive = true
+                local okH, head = pcall(get_hitbox, PK.target, "head")
+                if okH and head ~= nil and isVec(head) and PK.hitPoint ~= nil then
+                    if hLen(head - PK.hitPoint) > 0.1 and PK.pred ~= true then
+                        PK.hitPoint = head
+                    end
+                end
+            end
+        end
+        if not tAlive then bail = true end
+        if PK.arrivedAt == nil then
+            local spd = math_sqrt(PK.velX * PK.velX + PK.velZ * PK.velZ)
+            if spd < 1.2 and hLen(PK.dest - feet) > 0.9 then
+                PK.outStuckAt = PK.outStuckAt or now
+                if (now - PK.outStuckAt) > 0.18 then bail = true end
+            else
+                PK.outStuckAt = nil
+            end
+        end
+        if bail or now >= PK.deadline then
+            toReturn(now, feet)
+            steer(now, feet, PK.origin, 0.42, true)
+            return
+        end
+        local arrived = steer(now, feet, PK.dest, 0.55, false)
+        if arrived then
+            PK.arrivedAt = PK.arrivedAt or now
+            local isRageTgt = false
+            if has(rage, "get_target") then
+                local okT, tgt = pcall(rage.get_target)
+                if okT and tgt ~= nil then
+                    isRageTgt = tgt == PK.target or (type(tgt) == "table" and tgt.player == PK.target)
+                end
+            end
+            PK.deadline = math_min(PK.deadline, PK.arrivedAt + (isRageTgt and 0.34 or 0.26))
+        end
+        return
+    end
+
+    if PK.phase == "return" then
+        if cfg.ai_peek_teleport == true and PK.fired and not PK.teleported
+            and (now - PK.retreatAt) >= 0.04 then
+            if has(aa, "force_teleport") and has(rage, "is_dt_active") then
+                local okA, act = pcall(rage.is_dt_active)
+                if okA and act == true then
+                    PK.teleported = true
+                    pcall(aa.force_teleport)
+                end
+            end
+        end
+        local spd = math_sqrt(PK.velX * PK.velX + PK.velZ * PK.velZ)
+        if spd < 0.8 and hLen(PK.origin - feet) > 0.5 then
+            PK.stuckAt = PK.stuckAt or now
+        else
+            PK.stuckAt = nil
+        end
+        if now >= PK.deadline or (PK.stuckAt ~= nil and (now - PK.stuckAt) > 0.26)
+            or steer(now, feet, PK.origin, 0.42, true) then
+            if held then
+                PK.phase = "scan"
+                PK.origin = feet
+                PK.floorY = feet.Y
+                PK.fired, PK.firstShotAt, PK.lost = false, nil, 0
+                PK.arrivedAt, PK.stuckAt, PK.outStuckAt = nil, nil, nil
+                PK.job = nil
+                releaseKeys()
+            else
+                toIdle()
+            end
+        end
+        return
+    end
+end
+end
 local Net = {}
 do
     local ok, h = pcall(function() return http end)
@@ -2212,7 +3009,11 @@ local function applyOverrides(s, p, force, ang, pf, pv, baim, safe, now, isTarge
     if refresh then s.refreshAt = now + (s.aForce and 1.6 or 0.45) + math_random() * 0.1 end
 
     if force then
-        local y = math_floor(ang * 0.5 + 0.5) * 2
+        local lead = 0
+        if isTarget and s.yawVel ~= nil and math_abs(s.yawVel) > 0.4 then
+            lead = clamp(s.yawVel * (Resolver.leadTicks or 2), -24, 24)
+        end
+        local y = math_floor((ang + lead) * 0.5 + 0.5) * 2
         if s.aYaw ~= y or refresh then Resolver.verify(p, s, y, now) end
         local first = refresh or not s.aForce
         if first then
@@ -2490,6 +3291,10 @@ function Resolver.nTeach(s, bucket, off, hit, headW)
                 end
             end
         end
+        if w >= 1 then
+            m.goodOff = off
+            m.goodAt = Resolver.tickN or 0
+        end
         local side = (off > 8 and 1) or (off < -8 and -1) or 0
         if side ~= 0 and w >= 1 then
             if m.lastSide ~= 0 then
@@ -2511,6 +3316,8 @@ function Resolver.nTeach(s, bucket, off, hit, headW)
             m.logP[i] = v
         end
         nRenorm(m.logP)
+        if m.ban == nil then m.ban = {} end
+        m.ban[nb] = (Resolver.tickN or 0) + 256
         nBump(Resolver.nGlobal, off, -0.5, 22)
         if s.nMem ~= nil then
             for b2, m2 in pairs(s.nMem) do
@@ -2591,7 +3398,7 @@ function Resolver.nSolve(s, bucket, sig, tickN)
         for i = 1, NB_N do m.logP[i] = m.logP[i] * 0.98 end
     end
     local age = tickN - (m.cacheTick or -1000)
-    local ttl = cfg.fast_res and 2 or ((s.nYawCount or 0) > 1 and 8 or 48)
+    local ttl = cfg.fast_res and 1 or ((s.nYawCount or 0) > 1 and 3 or 16)
     if age >= 0 and age < ttl and m.cacheDef == sig.defensive then
         return m.cacheDeg, m.cacheConf
     end
@@ -2614,7 +3421,7 @@ function Resolver.nSolve(s, bucket, sig, tickN)
             local dR = ang - clamp(sig.dd, -effLimit, effLimit)
             lp = lp + pScale * 0.85 * math.exp(-(dR * dR) / (2 * 14 * 14))
             local dM = ang + clamp(sig.dd, -effLimit, effLimit)
-            lp = lp + pScale * 0.28 * math.exp(-(dM * dM) / (2 * 18 * 18))
+            lp = lp + pScale * 0.5 * math.exp(-(dM * dM) / (2 * 18 * 18))
             if math_abs(sig.dd) >= 35 and (ang * sig.dd) > 0 and math_abs(ang) >= 75 then
                 lp = lp + pScale * 0.65
             end
@@ -2646,6 +3453,10 @@ function Resolver.nSolve(s, bucket, sig, tickN)
         end
         if sig.jitter then lp = lp - (math_abs(ang) / 84) * 0.2 end
         if sig.defensive then lp = lp - (math_abs(ang) / 84) * 0.65 end
+        if m.ban ~= nil and tickN < (m.ban[i] or 0) then lp = lp - 1.2 end
+        if sig.wallSide ~= nil and sig.wallSide ~= 0 and (ang * sig.wallSide) > 0 and math_abs(ang) >= 24 then
+            lp = lp + pScale * 0.5
+        end
         bel[i] = lp
         if lp > maxLog then maxLog = lp end
         if explore > 0 and (m.tried == nil or (m.n or 0) - (m.tried[i] or -100) >= 6) then
@@ -2704,7 +3515,7 @@ function Resolver.nSolve(s, bucket, sig, tickN)
                     if d < nd2 then nd2, nb2 = d, i end
                 end
                 if (m.n or 0) - ((m.tried and m.tried[nb2]) or -100) >= 6 then
-                    local bb = bel[nb2] - nd2 * 0.01
+                    local bb = bel[nb2] - nd2 * 0.01 + (so == 0 and 0.35 or 0)
                     if bb > bBel then bBel, bOff = bb, so end
                 end
             end
@@ -2774,7 +3585,7 @@ function Resolver.altSolve(s, bucket, sig)
     s.nKey = key
     local m = altModel(s, key)
     if m.off ~= nil and m.conf >= 3 then
-        s.nTag = "ALT:LOCK"
+        s.nTag = "ADP:LOCK"
         return math_floor(m.off + 0.5)
     end
     local sgn = (sig.dd or 0) < 0 and -1 or 1
@@ -2803,7 +3614,7 @@ function Resolver.altSolve(s, bucket, sig)
         if sig.defensive then sc = sc - math_abs(c.off) * 0.004 end
         if sc > bestScore then bestScore, best = sc, c.off end
     end
-    s.nTag = "ALT"
+    s.nTag = "ADP"
     return math_floor(best + 0.5)
 end
 
@@ -2934,6 +3745,13 @@ local function updateEnemy(s, p, now, tickN, isTarget, full, doResolve, lethalTh
     end
     yaw = (yaw + 180) % 360 - 180
     lby = (lby + 180) % 360 - 180
+    if s.prevYaw ~= nil then
+        local dv = wrap180(yaw - s.prevYaw)
+        if math_abs(dv) < 45 then
+            s.yawVel = (s.yawVel or 0) * 0.7 + dv * 0.3
+        end
+    end
+    s.prevYaw = yaw
     if pitch > 89 then pitch = 89 elseif pitch < -89 then pitch = -89 end
     if type(speed) ~= "number" then speed = 0 end
     if type(dd) ~= "number" or dd - dd ~= 0 then
@@ -3341,6 +4159,33 @@ local function updateEnemy(s, p, now, tickN, isTarget, full, doResolve, lethalTh
                     Resolver.animUsed = (Resolver.animUsed or 0) + 1
                 end
             end
+            if isTarget and traceLib ~= nil
+                and tickN >= (s.wallAt or 0) then
+                s.wallAt = tickN + 32
+                local eye = nil
+                if has(client, "eye_position") then
+                    local okE, ep = pcall(client.eye_position)
+                    if okE and ep ~= nil then eye = ep end
+                end
+                local head = nil
+                if get_hitbox ~= nil then
+                    local okH, hp2 = pcall(get_hitbox, p, "head")
+                    if okH and hp2 ~= nil then head = hp2 end
+                end
+                if eye ~= nil and head ~= nil and isVec(eye) and isVec(head) then
+                    local dx, dz = head.X - eye.X, head.Z - eye.Z
+                    local len = math_sqrt(dx * dx + dz * dz)
+                    if len > 1 then
+                        local rx, rz = -dz / len * 1.6, dx / len * 1.6
+                        local okL, fL = pcall(traceLib.line, eye, Vector3.new(head.X - rx, head.Y, head.Z - rz))
+                        local okR, fR = pcall(traceLib.line, eye, Vector3.new(head.X + rx, head.Y, head.Z + rz))
+                        if okL and okR and type(fL) == "number" and type(fR) == "number"
+                            and math_abs(fL - fR) >= 0.12 then
+                            s.wallSide = fL < fR and 1 or -1
+                        end
+                    end
+                end
+            end
             local rSide = 0
             if isTarget and Resolver.canRInfo then
                 local okRI, ri = pcall(rage.get_resolver_info, p)
@@ -3367,7 +4212,7 @@ local function updateEnemy(s, p, now, tickN, isTarget, full, doResolve, lethalTh
             local yawDelta = wrap180(yaw - (s.nPrevEye or yaw))
             s.nPrevEye = yaw
             local off
-            if cfg.res_mode == "Alternative" then
+            if cfg.res_mode == "Adaptive" then
                 off = Resolver.altSolve(s, bucket, {
                     dd = dd, tw = tw, animOff = animOff, torsoOff = torsoOff, yawDelta = yawDelta,
                     speed = speed, inAir = inAir, defensive = s.defActive == true,
@@ -3378,6 +4223,7 @@ local function updateEnemy(s, p, now, tickN, isTarget, full, doResolve, lethalTh
                 dd = dd, tw = tw, animOff = animOff, torsoOff = torsoOff, yawDelta = yawDelta,
                 speed = speed, inAir = inAir, defensive = s.defActive == true,
                     rSide = rSide, flipSide = flipSide, jitter = jitter, peekSide = peekSide,
+                    wallSide = s.wallSide,
                 }, tickN)
             end
             s.nBucket = bucket
@@ -3633,8 +4479,9 @@ function Resolver.syncEngine(on)
         R.engBoxes = nil
     end
     local wantBox = 1
-    if R.engBoxes ~= wantBox then
+    if R.engBoxes ~= wantBox or clock() >= (R.engBoxAt or 0) then
         R.engBoxes = wantBox
+        R.engBoxAt = clock() + 0.5
         if wantBox == 1 then
             pcall(rage.override_hitboxes, { "head" })
             pcall(rage.override_hitbox_priority, { "head" })
@@ -3699,9 +4546,15 @@ function Resolver.tickBody(now, tickN)
     R.active = true
     R.lastTick = tickN
     local doResolve = cfg.res == true
-    R.armed = doResolve or cfg.lethal == true or cfg.baimhp == true or cfg.adapthc == true
+    if tickN % 32 == 0 and has(client, "latency") then
+        local okL, lat = pcall(client.latency)
+        if okL and type(lat) == "number" and lat == lat then
+            R.leadTicks = clamp(math_floor(lat * 64 + 0.5) + 1, 1, 8)
+        end
+    end
+    R.armed = doResolve or cfg.lethal == true or cfg.adapthc == true
     local lethalThr = Rage.lethalThr
-    local baimHp = cfg.baimhp and cfg.baimhp_val or 0
+    local baimHp = 0
     R.wepOn = cfg.thud == true
     R.vis = R.wepOn or cfg.kfx == true
     local live, liveN = R.live, 0
@@ -3742,7 +4595,8 @@ function Resolver.tickBody(now, tickN)
             pcall(Resolver.verify, R.ownP, so, R.ownYaw, now, true)
         end
     end
-    local passBudget = 99
+    local heavy = (R.cost or 0) <= 0.0025
+    local passBudget = heavy and 99 or 2
     if enemies == nil then passBudget = 0 end
     local fullUsed = 0
     if enemies ~= nil then
@@ -3759,7 +4613,7 @@ function Resolver.tickBody(now, tickN)
                 s.seen = tickN
                 local isTarget = key == tkey
                 if isTarget then target = s end
-                local full = true
+                local full = isTarget or heavy
                 if not full and tickN - (s.seenFull or -999) >= 16 then
                     full = true
                     s.seenFull = tickN
@@ -3772,7 +4626,7 @@ function Resolver.tickBody(now, tickN)
                         s.deferN = (s.deferN or 0) + 1
                     end
                 end
-                local skip = false
+                local skip = not heavy and not isTarget and (tickN + i) % 3 ~= 0
                 if not skip then
                     local okE, errE = pcall(updateEnemy, s, p, now, tickN, isTarget, full, doResolve, lethalThr, baimHp)
                     if not okE then
@@ -3906,7 +4760,7 @@ function Resolver.result(rec, hit, head, resolverMiss, now)
         local w = 0
         if head then w = 1 elseif isBody(rec.hitbox) then w = 0.4 end
         if w > 0 then
-            if rec.mode == "Alternative" then Resolver.altTeach(s, bucket, usedOff, true, w)
+            if rec.mode == "Adaptive" then Resolver.altTeach(s, bucket, usedOff, true, w)
             else Resolver.nTeach(s, bucket, usedOff, true, w) end
         end
         if head then
@@ -3944,7 +4798,7 @@ function Resolver.result(rec, hit, head, resolverMiss, now)
     s.streak = s.streak + 1
     s.lastMiss = now
     s.rev[rec.ctx] = (s.rev[rec.ctx] or 0) + 1
-    if rec.mode == "Alternative" then Resolver.altTeach(s, bucket, usedOff, false, 0)
+    if rec.mode == "Adaptive" then Resolver.altTeach(s, bucket, usedOff, false, 0)
     else Resolver.nTeach(s, bucket, usedOff, false, 0) end
     R.dirty = true
 end
@@ -4329,7 +5183,9 @@ end
 
 local function tickDamage(R, tickN)
     local force = nil
-    if R.peek then
+    if Rage.aiPeekState ~= nil and Rage.aiPeekState.dmgForce ~= nil then
+        force = Rage.aiPeekState.dmgForce
+    elseif R.peek then
         force = cfg.peek_dmg
     elseif cfg.dmg and Bind.dmg_key then
         force = cfg.dmg_val
@@ -4432,6 +5288,13 @@ function Rage.tick(now, tickN)
     end
 
     R.peek = cfg.peek == true and BindFallback.read("peek_key") and hasTarget()
+    if cfg.ai_peek == true and Rage.aiPeekTick ~= nil then
+        local okPk, errPk = pcall(Rage.aiPeekTick)
+        if not okPk then
+            Rage.aiPeekErr = tostring(errPk)
+            if Rage.aiPeekState ~= nil then Rage.aiPeekState.phase = "idle" end
+        end
+    end
 
     if R.canHc then
         local want = nil
@@ -4481,6 +5344,7 @@ function Rage.tick(now, tickN)
 
     if R.canFB then
         local want = BindFallback.read("fbaim")
+        if cfg.res then want = false end
         if want ~= R.fb then
             if pcall(rage.override_force_baim, want) then R.fb = want else R.canFB = false end
         end
@@ -4984,6 +5848,10 @@ function aaTickBody(now, tickN)
     if Contention ~= nil then Contention.bodyRuns = (Contention.bodyRuns or 0) + 1 end
     local expOn = cfg.aa_statue == true or cfg.exp_latch == true or cfg.exp_pos == true
         or cfg.exp_pitch == true or cfg.exp_land == true or cfg.airlag == true
+        or cfg.def_breaker == true or cfg.exp_flick == true or cfg.exp_step == true
+        or cfg.exp_apex == true or cfg.exp_poison == true
+        or cfg.autoinv == true or cfg.exp_hideshots == true or cfg.exp_defburst == true
+        or cfg.exp_dodge == true or cfg.exp_blink == true or cfg.exp_freestand == true
     local on = (cfg.aa == true or expOn) and A.ok
     local lagOn = cfg.fl == true and A.canLag
 
@@ -5097,6 +5965,42 @@ function aaTickBody(now, tickN)
             A.stats.pitchForce = (A.stats.pitchForce or 0) + 1
         end
     end
+    if cfg.exp_dodge == true then
+        local hp = State.hp
+        if A.dodgeHp ~= nil and type(hp) == "number" and hp < A.dodgeHp - 0.5
+            and now - (A.dodgeAt or -9) > 1.0 then
+            A.dodgeAt = now
+            local shifted = false
+            if has(rage, "shift_ticks") then
+                local okC, ch = pcall(rage.get_dt_charge)
+                if okC and type(ch) == "number" and ch >= 12 then
+                    local okS, did = pcall(rage.shift_ticks, 14, false)
+                    shifted = okS and did == true
+                end
+            end
+            if not shifted and has(aa, "force_teleport") then pcall(aa.force_teleport) end
+            A.stats.dodge = (A.stats.dodge or 0) + 1
+        end
+        if type(hp) == "number" then A.dodgeHp = hp end
+    end
+
+    if cfg.exp_blink == true then
+        local heldB = Bind.exp_blink_key == true
+        if heldB and not A.blinkWas then
+            local shifted = false
+            if has(rage, "shift_ticks") then
+                local okC, ch = pcall(rage.get_dt_charge)
+                if okC and type(ch) == "number" and ch >= 12 then
+                    local okS, did = pcall(rage.shift_ticks, 14, false)
+                    shifted = okS and did == true
+                end
+            end
+            if not shifted and has(aa, "force_teleport") then pcall(aa.force_teleport) end
+            A.stats.blink = (A.stats.blink or 0) + 1
+        end
+        A.blinkWas = heldB
+    end
+
     if cfg.exp_latch and A.defLatch == nil then
         local side = A.side
         A.defLatch = tickN + 2
@@ -5201,7 +6105,7 @@ function aaTickBody(now, tickN)
 
     if defActive then pitch = cfg[defPfx .. "pitch"] end
     if cfg.exp_flick == true and State.grounded ~= false
-        and (State.speed or 0) > 0.3 and (State.speed or 0) < 7 then
+        and (State.speed or 0) > 0.3 and (State.speed or 0) < 10 then
         jv = A.side and 90 or -90
         if cfg.exp_flick_mode == "Slow" then
             if tickN % 8 == 0 or A.flickPitch == nil then A.flickPitch = math_random(-6, 6) end
@@ -5272,6 +6176,94 @@ function aaTickBody(now, tickN)
         A.wasGrounded = State.grounded
         if now < (A.landUntil or 0) then inv = not inv end
     end
+    if cfg.exp_defburst == true then
+        local trig = false
+        if cfg.exp_defburst_trig == "Manual" then
+            local heldD = Bind.exp_defburst_key == true
+            if heldD and not A.burstWas then trig = true end
+            A.burstWas = heldD
+        elseif A.burstReq then
+            trig = true
+        end
+        A.burstReq = false
+        if trig and now >= (A.burstCd or 0) then
+            A.burstCd = now + 0.5
+            A.burstUntil = now + 0.35
+            if has(rage, "shift_ticks") then
+                local okC, ch = pcall(rage.get_dt_charge)
+                if okC and type(ch) == "number" and ch >= 12 then
+                    pcall(rage.shift_ticks, 12, false)
+                end
+            end
+            A.stats.burst = (A.stats.burst or 0) + 1
+        end
+        if A.burstUntil ~= nil and A.burstUntil ~= 0 and now < A.burstUntil then
+            pitch = (tickN % 2 == 0) and 89 or -89
+            jv = 180 + math_random(-120, 120)
+            inv = tickN % 2 == 0
+        elseif A.burstUntil ~= nil and A.burstUntil ~= 0 then
+            A.burstUntil = 0
+            if has(aa, "unchoke") then pcall(aa.unchoke) end
+            if has(aa, "force_teleport") and has(rage, "is_dt_active") then
+                local okA, act = pcall(rage.is_dt_active)
+                if okA and act == true then pcall(aa.force_teleport) end
+            end
+        end
+    end
+
+    if cfg.exp_freestand == true and traceLib ~= nil then
+        if tickN >= (A.fsAt or 0) then
+            A.fsAt = tickN + 16
+            local eye = nil
+            if has(client, "eye_position") then
+                local okE, ep = pcall(client.eye_position)
+                if okE and ep ~= nil and isVec(ep) then eye = ep end
+            end
+            local hx, hy, hz = Me.head(now)
+            if eye ~= nil and hx ~= nil then
+                local dx, dz = hx - eye.X, hz - eye.Z
+                local len = math_sqrt(dx * dx + dz * dz)
+                if len > 1 then
+                    local rx, rz = -dz / len * 1.6, dx / len * 1.6
+                    local okL, fL = pcall(traceLib.line, eye, Vector3.new(hx - rx, hy, hz - rz))
+                    local okR, fR = pcall(traceLib.line, eye, Vector3.new(hx + rx, hy, hz + rz))
+                    if okL and okR and type(fL) == "number" and type(fR) == "number" then
+                        A.fsInv = fL < fR
+                    end
+                end
+            end
+        end
+        if A.fsInv ~= nil then inv = A.fsInv end
+    end
+
+    if cfg.autoinv == true then
+        if A.invState == nil then A.invState = A.side end
+        local mode = cfg.autoinv_mode
+        if mode == "Timed" then
+            local ms = cfg.autoinv_ms
+            if type(ms) ~= "number" then ms = 150 end
+            if now - (A.invAt or 0) >= ms / 1000 then
+                A.invAt = now
+                A.invState = not A.invState
+            end
+        elseif mode == "On my shot" then
+            if A.shotFlip then A.invState = not A.invState end
+        else
+            local hp = State.hp
+            if A.invHp ~= nil and type(hp) == "number" and hp < A.invHp - 0.5 then
+                A.invState = not A.invState
+            end
+            if type(hp) == "number" then A.invHp = hp end
+        end
+        inv = A.invState
+    end
+    A.shotFlip = false
+
+    if cfg.exp_hideshots == true and A.hideShotAt ~= nil and now - A.hideShotAt < 0.06 then
+        inv = not inv
+        pitch = (tickN % 2 == 0) and 89 or -89
+    end
+
     local statue = cfg.aa_statue == true and localMoveState() == 1
     if statue then
         if A.stillAt == nil then A.stillAt = now end
@@ -5322,6 +6314,22 @@ function aaTickBody(now, tickN)
     setInverter(inv)
     setOffset(wrap180(jv))
     if cfg.exp_pitch ~= true then setPitch(pitch) end
+
+    if cfg.exp_poison == true then
+        local flip = math_floor(tickN / 2) % 2 == 0
+        if has(aa, "override_desync") and A.poisonSide ~= flip then
+            A.poisonSide = flip
+            pcall(aa.override_desync, flip and 84 or -84, flip and -84 or 84)
+        end
+        setLimits(84, 84)
+        setInverter(flip)
+        setOffset(flip and 84 or -84)
+        setPitch(cfg.exp_poison_pitch == "Down" and -89 or 89)
+        setFakePitch(flip and 70 or -70)
+        A.stats.poison = (A.stats.poison or 0) + 1
+        A.pkt = A.pkt + 1
+        return
+    end
 
     if cfg.exp_pos then
         local l, r = cfg.exp_pos_l, cfg.exp_pos_r
@@ -7851,6 +8859,77 @@ function Fx.tick(now)
     end
 end
 
+Fx.hatPhase = 0
+function Fx.hatDraw(now)
+    if cfg["hat"] ~= true then return end
+    if get_hitbox == nil or not Fx.canRing then return end
+    local lp = entity and entity.get_local_player and entity.get_local_player()
+    if lp == nil then return end
+    local okH, head = pcall(get_hitbox, lp, "head")
+    if not okH or head == nil or not isVec(head) then return end
+    local cam = cameraPosition()
+    if cam ~= nil and isVec(cam) then
+        local dx, dy, dz = cam.X - head.X, cam.Y - head.Y, cam.Z - head.Z
+        if dx * dx + dy * dy + dz * dz < 1.9 then return end
+    end
+    Fx.hatPhase = (Fx.hatPhase or 0) + 0.014
+    local mode = cfg["hat_color"] or "Theme"
+    local col
+    if mode == "Rainbow" then
+        col = Color3.fromHSV((now * 0.3) % 1, 0.75, 1)
+    elseif mode == "Pulse" then
+        col = Color3.fromHSV((now * 0.12) % 1, 0.6, 1)
+    else
+        col = Theme.accent
+    end
+    if col == nil then return end
+    local alpha = ((cfg["hat_op"] or 55) / 100) * 0.85
+    if alpha <= 0.02 then return end
+    local style = cfg["hat_style"] or "Cone"
+    local R = (cfg["hat_radius"] or 15) / 10
+    local H = (cfg["hat_height"] or 7) / 10
+    local base = Vector3.new(head.X, head.Y + 0.55, head.Z)
+    local top = Vector3.new(head.X, head.Y + 0.55 + H, head.Z)
+    if style == "Disc" then
+        glowRing(base.X, base.Y + 0.12, base.Z, R * 1.15, 0.5, alpha, col, 1)
+        if line ~= nil then
+            for k = 0, 5 do
+                local a = k * 1.047 + Fx.hatPhase
+                pcall(line, base, Vector3.new(base.X + math_cos(a) * R * 1.15, base.Y + 0.12, base.Z + math_sin(a) * R * 1.15), col, 1 - alpha, 2)
+            end
+        end
+        return
+    end
+    if style == "Halo" then
+        glowRing(top.X, top.Y + 0.1, top.Z, R * 0.85, 0.7, alpha, col, 1)
+        glowRing(top.X, top.Y + 0.1, top.Z, R * 1.12, 0.22, alpha * 0.6, col, 1)
+        return
+    end
+    local sph = r3d ~= nil and type(r3d.sphere) == "function" and r3d.sphere or nil
+    local steps = 14
+    local segH = H / steps
+    for k = 0, steps - 1 do
+        local tm = (k + 0.5) / steps
+        local r = R * (1 - tm * 0.97)
+        local y = base.Y + H * tm
+        local aHere = alpha * (0.8 + 0.2 * tm)
+        local pp = Vector3.new(base.X, y, base.Z)
+        if not pcall(ring, pp, r, segH * 2.3, col, 1 - aHere, true) then
+            Fx.drawFails = (Fx.drawFails or 0) + 1
+        end
+    end
+    if sph ~= nil then
+        pcall(sph, top, 0.1, col, 1 - alpha, true)
+    end
+    glowRing(base.X, base.Y, base.Z, R * 1.02, 0.22, alpha, col, 1)
+    if line ~= nil then
+        for k = 0, 5 do
+            local a = k * 1.047 + Fx.hatPhase * 0.6
+            pcall(line, Vector3.new(base.X + math_cos(a) * R, base.Y, base.Z + math_sin(a) * R), top, col, 1 - alpha * 0.85, 2)
+        end
+    end
+end
+
 function Fx.render(now, dt)
     local F = Fx
     if ring == nil and r3d ~= nil and type(r3d.ring) == "function" then
@@ -7899,6 +8978,25 @@ function Fx.render(now, dt)
             end
         end
         F.n = n
+    end
+    Fx.hatDraw(now)
+    local PK = Rage.aiPeekState
+    if PK ~= nil and PK.phase ~= nil and PK.phase ~= "idle" then
+        local colPk = PK.phase == "out" and Color3.fromRGB(255, 190, 90) or Color3.fromRGB(120, 255, 170)
+        if PK.origin ~= nil and PK.dest ~= nil then
+            glowRing(PK.dest.X, PK.dest.Y + 0.12, PK.dest.Z, 0.55, 0.28, 0.8, colPk, 1)
+            glowRing(PK.dest.X, PK.dest.Y + 0.12, PK.dest.Z, 0.95, 0.12, 0.4, colPk, 1)
+            if line ~= nil then
+                pcall(line, Vector3.new(PK.origin.X, PK.origin.Y + 0.12, PK.origin.Z),
+                    Vector3.new(PK.dest.X, PK.dest.Y + 0.12, PK.dest.Z), colPk, 0.45, 2)
+                if PK.hitPoint ~= nil and PK.destEyeY ~= nil then
+                    pcall(line, Vector3.new(PK.dest.X, PK.destEyeY, PK.dest.Z), PK.hitPoint, colPk, 0.35, 2)
+                    glowRing(PK.hitPoint.X, PK.hitPoint.Y, PK.hitPoint.Z, 0.22, 0.1, 0.6, colPk, 1)
+                end
+            end
+        elseif PK.origin ~= nil then
+            glowRing(PK.origin.X, PK.origin.Y + 0.12, PK.origin.Z, 0.5, 0.2, 0.4, colPk, 1)
+        end
     end
     if cfg.traj and API3.predict ~= nil then
         if not pcall(function()
@@ -8210,6 +9308,35 @@ end
 
 local function onFire(a, b, c, d)
     if State.dead then return end
+    if Rage.aiPeekShot ~= nil then pcall(Rage.aiPeekShot) end
+    AA.hideShotAt = clock()
+    AA.shotFlip = true
+    AA.burstReq = true
+    if cfg.exp_knifedt == true and has(rage, "shift_ticks") then
+        local wn = Rage.wepName
+        if (wn == nil or wn == "") and has(client, "get_weapon") then
+            local okW, w = pcall(client.get_weapon)
+            if okW and type(w) == "table" and type(w.name) == "string" then wn = w.name end
+        end
+        if type(wn) == "string" then
+            local low = wn:lower()
+            if low:find("knife", 1, true) or low:find("melee", 1, true)
+                or low:find("karambit", 1, true) or low:find("bayonet", 1, true) then
+                local nowK = clock()
+                if nowK - (Rage.knDtAt or -9) >= 0.22 then
+                    local charge = nil
+                    if has(rage, "get_dt_charge") then
+                        local okC, v = pcall(rage.get_dt_charge)
+                        if okC and type(v) == "number" then charge = v end
+                    end
+                    if charge ~= nil and charge >= 12 then
+                        Rage.knDtAt = nowK
+                        pcall(rage.shift_ticks, 14, true)
+                    end
+                end
+            end
+        end
+    end
     local ok, err = pcall(fireBody, a, b, c, d)
     if not ok then report("aim_fire", err) end
 end
@@ -8284,7 +9411,7 @@ local function tickBody(now)
     end
     pcall(Resolver.syncEngine, not Off.resolver)
     local resolverOn = not Off.resolver
-    if resolverOn and (cfg.res or cfg.lethal or cfg.baimhp or cfg.baimair or cfg.crouch or cfg.adapthc or cfg.thud) then
+    if resolverOn and (cfg.res or cfg.lethal or cfg.baimair or cfg.crouch or cfg.adapthc or cfg.thud) then
         S.stage = "resolver"
         Resolver.tick(now, tickN)
     elseif Resolver.active then
