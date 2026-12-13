@@ -920,11 +920,14 @@ local function commandRouter(sender, text)
     elseif cmd == "cloud" then
         if not Cloud.enabled then
             Chat.say("cloud: http is not available here")
-        elseif args == "" or Cloud.url(args) == nil then
-            Chat.say("cloud: " .. tostring(Cloud.url(cfg.cloud_cfg) or "no url set"))
+        elseif args == "ping" then
+            Cloud.ping(function(ok, msg)
+                Chat.say("cloud: " .. tostring(msg))
+            end)
         else
-            local ok, n = Cloud.load(Cloud.url(args))
-            Chat.say(ok and ("cloud: loaded " .. tostring(n) .. " options") or ("cloud: " .. tostring(n)))
+            Cloud.load(false, function(ok, n)
+                Chat.say(ok and ("cloud: loaded " .. tostring(n) .. " options") or ("cloud: " .. tostring(n)))
+            end)
         end
     end
 end
@@ -1221,6 +1224,7 @@ end
 function Menu.save()
     Menu.saveAt = nil
     dbWrite(DB_CONFIG, snapshot())
+    if Cloud ~= nil then Cloud.pushAt = clock() + 2 end
 end
 
 local function setValue(it, v)
@@ -1303,7 +1307,7 @@ function Config.apply(data, skip)
     if type(data) ~= "table" then return nil end
     local keys = {}
     for k, v in pairs(data) do
-        if cfg[k] ~= nil and Menu.byKey[k] ~= nil and type(v) ~= "table" and k ~= skip then
+        if cfg[k] ~= nil and Menu.byKey[k] ~= nil and k ~= skip then
             keys[#keys + 1] = k
         end
     end
@@ -1640,9 +1644,20 @@ function Menu.build()
 
     local names = soundNames()
     local sChat = tMisc:new_section("Chat & cloud", "Left")
-    textbox(sChat, "cloud_cfg", "Cloud config URL", "https://...", "")
-    button(sChat, "cloud_load", "Download config")
-    button(sChat, "cloud_save", "Upload config")
+    textbox(sChat, "cloud_cfg", "Cloud server URL", "https://kamaai.viewdns.net/Phobia/cloud", "https://kamaai.viewdns.net/Phobia/cloud")
+    textbox(sChat, "cloud_name", "Cloud user", "user", "user")
+    local tokIt = textbox(sChat, "cloud_token", "Cloud password", "password (min 6 chars)", "")
+    pcall(function()
+        if tokIt ~= nil and tokIt.h ~= nil then
+            if type(tokIt.h.set_password) == "function" then tokIt.h:set_password(true) end
+            if type(tokIt.h.set_masked) == "function" then tokIt.h:set_masked(true) end
+        end
+    end)
+    toggle(sChat, "cloud_auto", "Auto-download on start", true)
+    toggle(sChat, "cloud_push", "Auto-upload changes", false)
+    button(sChat, "cloud_load", "Download from cloud")
+    button(sChat, "cloud_save", "Upload to cloud")
+    button(sChat, "cloud_ping", "Test server connection")
     textbox(sChat, "share_in", "Share code input", "PHB1-...", "")
     button(sChat, "share_apply", "Import share code")
     button(sChat, "share_send", "Post share code in chat")
@@ -1686,6 +1701,9 @@ Cloud.last = ""
 Cloud.err = ""
 Cloud.fetched = 0
 Cloud.saved = 0
+Cloud.pushAt = nil
+Cloud.lastHash = nil
+Cloud.updated = 0
 
 do
 local PK = {
@@ -2443,168 +2461,576 @@ function Rage.aiPeekTick()
 end
 end
 local Net = {}
+Net.requests = {}
+Net.getters = {}
+Net.posters = {}
+Net.reqNames = {}
+Net.getNames = {}
+Net.postNames = {}
+Net.diag = ""
 do
     local ok, h = pcall(function() return http end)
-    if ok and type(h) == "table" and type(h.json_decode) == "function" then
-        Net.json = h
-    end
+    if ok and type(h) == "table" then Net.http = h end
 end
 do
-    local ok, h = pcall(function() return http_get end)
-    if ok and type(h) == "function" and Net.json == nil then
-        Net.get = h
-    end
+    local ok, h = pcall(function() return json end)
+    if ok and type(h) == "table" then Net.jsonLib = h end
 end
 do
+    local hs = service("HttpService")
+    if hs ~= nil then Net.hs = hs end
+end
+do
+    local function addReq(fn, name)
+        if type(fn) == "function" then
+            Net.requests[#Net.requests + 1] = fn
+            Net.reqNames[#Net.reqNames + 1] = name or "request?"
+        end
+    end
     local ok, r = pcall(function() return request end)
-    if ok and type(r) == "function" then
-        Net.req = r
-    else
-        ok, r = pcall(function() return http_request end)
-        if ok and type(r) == "function" then Net.req = r end
+    if ok then addReq(r, "request") end
+    ok, r = pcall(function() return http_request end)
+    if ok then addReq(r, "http_request") end
+    ok, r = pcall(function() return syn.request end)
+    if ok then addReq(r, "syn.request") end
+    if client ~= nil and type(client) == "table" then addReq(client.request, "client.request") end
+    if Net.http ~= nil then addReq(Net.http.request, "http.request") end
+end
+do
+    local function addGet(fn, name)
+        if type(fn) == "function" then
+            Net.getters[#Net.getters + 1] = fn
+            Net.getNames[#Net.getNames + 1] = name or "get?"
+        end
+    end
+    if Net.http ~= nil and type(Net.http.get) == "function" then
+        local httpGet = Net.http.get
+        addGet(function(url, headers) return httpGet(url, headers) end, "http.get")
+    end
+    local ok, h = pcall(function() return http_get end)
+    if ok then addGet(h, "http_get") end
+    ok, h = pcall(function() return HttpGet end)
+    if ok then addGet(h, "HttpGet") end
+    local okG, hasHttpGet = pcall(function() return type(game.HttpGet) == "function" end)
+    if okG and hasHttpGet then
+        addGet(function(url) return game:HttpGet(url) end, "game:HttpGet")
+    end
+    if Net.hs ~= nil then
+        local hs = Net.hs
+        addGet(function(url) return hs:GetAsync(url) end, "HttpService:GetAsync")
     end
 end
-if client ~= nil and type(client) == "table" and type(client.request) == "function" then
-    Net.creq = client.request
+do
+    if Net.http ~= nil and type(Net.http.post) == "function" then
+        local httpPost = Net.http.post
+        Net.posters[#Net.posters + 1] = function(url, body, headers)
+            return httpPost(url, body, "application/json", headers)
+        end
+        Net.postNames[#Net.postNames + 1] = "http.post"
+    end
+    if Net.hs ~= nil then
+        local hs = Net.hs
+        Net.posters[#Net.posters + 1] = function(url, body, headers)
+            return hs:PostAsync(url, body, "application/json", false, headers)
+        end
+        Net.postNames[#Net.postNames + 1] = "HttpService:PostAsync"
+    end
 end
-if Net.req ~= nil or Net.creq ~= nil or Net.json ~= nil or Net.get ~= nil then
+if #Net.requests > 0 or #Net.getters > 0 or #Net.posters > 0 then
     Cloud.enabled = true
 end
 
-function Net.okBody(res)
-    if type(res) == "string" then return true, res end
+local function cloudJsonEscape(s)
+    local bs = string.char(92)
+    local out = { '"' }
+    for i = 1, #s do
+        local b = string_byte(s, i)
+        if b == 34 then out[#out + 1] = bs .. '"'
+        elseif b == 92 then out[#out + 1] = bs .. bs
+        elseif b == 10 then out[#out + 1] = bs .. "n"
+        elseif b == 13 then out[#out + 1] = bs .. "r"
+        elseif b == 9 then out[#out + 1] = bs .. "t"
+        elseif b == 8 then out[#out + 1] = bs .. "b"
+        elseif b == 12 then out[#out + 1] = bs .. "f"
+        elseif b < 32 then out[#out + 1] = bs .. "u" .. string_format("%04x", b)
+        else out[#out + 1] = string_sub(s, i, i) end
+    end
+    out[#out + 1] = '"'
+    return table_concat(out)
+end
+
+local cloudJsonEncode
+cloudJsonEncode = function(v, depth)
+    depth = depth or 0
+    if depth > 32 then return "null" end
+    local tv = type(v)
+    if tv == "nil" then
+        return "null"
+    elseif tv == "boolean" then
+        return v and "true" or "false"
+    elseif tv == "number" then
+        if v ~= v or v == math.huge or v == -math.huge then return "0" end
+        return tostring(v)
+    elseif tv == "string" then
+        return cloudJsonEscape(v)
+    elseif tv == "table" then
+        local n = #v
+        local count = 0
+        local isArr = n > 0
+        for k in pairs(v) do
+            count = count + 1
+            if type(k) ~= "number" or k < 1 or k ~= math_floor(k) then isArr = false end
+        end
+        if count ~= n then isArr = false end
+        local parts = {}
+        if isArr then
+            for i = 1, n do parts[#parts + 1] = cloudJsonEncode(v[i], depth + 1) end
+            return "[" .. table_concat(parts, ",") .. "]"
+        end
+        local keys = {}
+        for k in pairs(v) do
+            if type(k) == "string" or type(k) == "number" then keys[#keys + 1] = k end
+        end
+        table.sort(keys, function(a, b) return tostring(a) < tostring(b) end)
+        for i = 1, #keys do
+            local val = v[keys[i]]
+            local vt = type(val)
+            if vt ~= "function" and vt ~= "userdata" then
+                parts[#parts + 1] = cloudJsonEscape(tostring(keys[i])) .. ":" .. cloudJsonEncode(val, depth + 1)
+            end
+        end
+        return "{" .. table_concat(parts, ",") .. "}"
+    end
+    return "null"
+end
+
+local function cloudJsonDecode(txt)
+    if type(txt) ~= "string" or txt == "" then return nil end
+    local pos, len = 1, #txt
+    local parseValue
+    local function skipWs()
+        while pos <= len do
+            local c = txt:sub(pos, pos)
+            if c == " " or c == "\t" or c == "\n" or c == "\r" then pos = pos + 1 else break end
+        end
+    end
+    local function utf8(cp)
+        if cp < 128 then return string.char(cp) end
+        if cp < 2048 then return string.char(192 + math_floor(cp / 64), 128 + (cp % 64)) end
+        return string.char(224 + math_floor(cp / 4096), 128 + (math_floor(cp / 64) % 64), 128 + (cp % 64))
+    end
+    local function parseString()
+        pos = pos + 1
+        local out = {}
+        while pos <= len do
+            local c = txt:sub(pos, pos)
+            if c == '"' then
+                pos = pos + 1
+                return table_concat(out)
+            elseif c == "\\" then
+                local e = txt:sub(pos + 1, pos + 1)
+                if e == '"' then out[#out + 1] = '"' pos = pos + 2
+                elseif e == "\\" then out[#out + 1] = "\\" pos = pos + 2
+                elseif e == "/" then out[#out + 1] = "/" pos = pos + 2
+                elseif e == "n" then out[#out + 1] = "\n" pos = pos + 2
+                elseif e == "r" then out[#out + 1] = "\r" pos = pos + 2
+                elseif e == "t" then out[#out + 1] = "\t" pos = pos + 2
+                elseif e == "b" then out[#out + 1] = "\b" pos = pos + 2
+                elseif e == "f" then out[#out + 1] = "\f" pos = pos + 2
+                elseif e == "u" then
+                    local cp = tonumber(txt:sub(pos + 2, pos + 5), 16)
+                    if cp == nil then return nil end
+                    out[#out + 1] = utf8(cp)
+                    pos = pos + 6
+                else
+                    return nil
+                end
+            else
+                out[#out + 1] = c
+                pos = pos + 1
+            end
+        end
+        return nil
+    end
+    parseValue = function()
+        skipWs()
+        if pos > len then return nil end
+        local c = txt:sub(pos, pos)
+        if c == "{" then
+            pos = pos + 1
+            local obj = {}
+            skipWs()
+            if txt:sub(pos, pos) == "}" then pos = pos + 1 return obj end
+            while pos <= len do
+                skipWs()
+                if txt:sub(pos, pos) ~= '"' then return nil end
+                local key = parseString()
+                if key == nil then return nil end
+                skipWs()
+                if txt:sub(pos, pos) ~= ":" then return nil end
+                pos = pos + 1
+                obj[key] = parseValue()
+                skipWs()
+                local sep = txt:sub(pos, pos)
+                if sep == "}" then pos = pos + 1 return obj end
+                if sep ~= "," then return nil end
+                pos = pos + 1
+            end
+            return nil
+        elseif c == "[" then
+            pos = pos + 1
+            local arr = {}
+            skipWs()
+            if txt:sub(pos, pos) == "]" then pos = pos + 1 return arr end
+            while pos <= len do
+                arr[#arr + 1] = parseValue()
+                skipWs()
+                local sep = txt:sub(pos, pos)
+                if sep == "]" then pos = pos + 1 return arr end
+                if sep ~= "," then return nil end
+                pos = pos + 1
+            end
+            return nil
+        elseif c == '"' then
+            return parseString()
+        elseif txt:sub(pos, pos + 3) == "true" then
+            pos = pos + 4
+            return true
+        elseif txt:sub(pos, pos + 4) == "false" then
+            pos = pos + 5
+            return false
+        elseif txt:sub(pos, pos + 3) == "null" then
+            pos = pos + 4
+            return nil
+        else
+            local num = txt:match("^%-?%d+%.?%d*[eE][+%-]?%d+", pos) or txt:match("^%-?%d+%.?%d*", pos)
+            if num == nil then return nil end
+            pos = pos + #num
+            return tonumber(num)
+        end
+    end
+    return parseValue()
+end
+
+local function cloudHash(txt)
+    local h = 5381
+    for i = 1, #txt do
+        h = (h * 33 + string_byte(txt, i)) % 4294967296
+    end
+    return string_format("%08x", h)
+end
+
+function Net.errText(txt, status, res)
+    if type(txt) == "string" and txt ~= "" then
+        local obj = Net.decode(txt)
+        if type(obj) == "table" then
+            if type(obj.error) == "string" and obj.error ~= "" then return obj.error end
+            if type(obj.message) == "string" and obj.message ~= "" then return obj.message end
+        end
+        return txt:sub(1, 160)
+    end
     if type(res) == "table" then
-        if res.Success == true or res.success == true then
-            return true, res.Body or res.body
-        end
-        if res.success == false or res.Success == false then
-            return false, tostring(res.status or res.StatusCode or res.message or "request failed")
-        end
-        if type(res.body) == "string" then return true, res.body end
+        if type(res.Error) == "string" and res.Error ~= "" then return res.Error end
+        if type(res.StatusMessage) == "string" and res.StatusMessage ~= "" then return res.StatusMessage end
+        if type(res.error) == "string" and res.error ~= "" then return res.error end
     end
-    return false, "bad response"
+    if status ~= nil then return "http " .. tostring(status) end
+    return "request failed"
 end
 
-function Net.fetch(url, timeout)
-    local ms = timeout or 8000
-    local refused
-    if Net.req ~= nil then
-        local ok, res = pcall(Net.req, {Url = url, Method = "GET", Timeout = ms})
+function Net.call(method, url, body, headers)
+    if type(url) ~= "string" or url == "" then return false, "bad url", nil end
+    headers = headers or {}
+    if body ~= nil and headers["Content-Type"] == nil then
+        headers["Content-Type"] = "application/json"
+    end
+    local lastErr = "http unavailable"
+    local firstErr = nil
+    local function tryRes(res)
+        if type(res) == "string" then return "ok", res, 200 end
+        if type(res) == "table" then
+            local status = tonumber(res.StatusCode or res.status or res.Status)
+            local txt = res.Body or res.body or res.Content or res.content
+            if res.Success == true or res.success == true then return "ok", txt, status end
+            if status ~= nil then
+                if status >= 200 and status < 300 then return "ok", txt, status end
+                return "answered", Net.errText(txt, status, res), status
+            end
+            if res.Success == false or res.success == false then
+                return "answered", Net.errText(txt, status, res), status
+            end
+            if type(txt) == "string" then return "ok", txt, status end
+            if res.Error ~= nil or res.error ~= nil then
+                return "none", Net.errText(txt, status, res), status
+            end
+        end
+        return "none", lastErr, nil
+    end
+    local opts = { Url = url, Method = method }
+    if headers ~= nil and next(headers) ~= nil then opts.Headers = headers end
+    if body ~= nil then opts.Body = body end
+    local diagParts = {}
+    local function note(label, txt)
+        diagParts[#diagParts + 1] = label .. ": " .. tostring(txt):sub(1, 90)
+    end
+    local function flushDiag()
+        Net.diag = table_concat(diagParts, "; "):sub(1, 400)
+    end
+    for i = 1, #Net.requests do
+        local label = Net.reqNames[i] or ("request#" .. i)
+        local ok, res = pcall(Net.requests[i], opts)
         if ok then
-            local good, body = Net.okBody(res)
-            if good then return true, body end
-            if type(res) == "table" then refused = body end
+            local state, a, b = tryRes(res)
+            if state == "ok" then
+                Net.diag = ""
+                return true, a, b
+            end
+            lastErr = a
+            note(label, a .. " [status=" .. tostring(b) .. "]")
+            if firstErr == nil and state == "none" then firstErr = a end
+            if state == "answered" then
+                flushDiag()
+                return false, a, b
+            end
+        else
+            lastErr = tostring(res)
+            note(label, lastErr)
+            if firstErr == nil then firstErr = lastErr end
         end
     end
-    if refused == nil and Net.creq ~= nil then
-        local ok, res = pcall(Net.creq, {Url = url, Method = "GET", Timeout = ms})
-        if ok then
-            local good, body = Net.okBody(res)
-            if good then return true, body end
-            if type(res) == "table" then refused = body end
+    if method == "GET" then
+        for i = 1, #Net.getters do
+            local label = Net.getNames[i] or ("get#" .. i)
+            local ok, res = pcall(Net.getters[i], url, headers)
+            if ok then
+                local state, a, b = tryRes(res)
+                if state == "ok" then
+                    Net.diag = ""
+                    return true, a, b
+                end
+                lastErr = a
+                note(label, a .. " [status=" .. tostring(b) .. "]")
+                if state == "answered" then
+                    flushDiag()
+                    return false, a, b
+                end
+            else
+                lastErr = tostring(res)
+                note(label, lastErr)
+            end
+        end
+    else
+        for i = 1, #Net.posters do
+            local label = Net.postNames[i] or ("post#" .. i)
+            local ok, res = pcall(Net.posters[i], url, body, headers)
+            if ok then
+                local state, a, b = tryRes(res)
+                if state == "ok" then
+                    Net.diag = ""
+                    return true, a, b
+                end
+                lastErr = a
+                note(label, a .. " [status=" .. tostring(b) .. "]")
+                if state == "answered" then
+                    flushDiag()
+                    return false, a, b
+                end
+            else
+                lastErr = tostring(res)
+                note(label, lastErr)
+            end
         end
     end
-    if refused == nil and Net.json ~= nil and type(Net.json.get) == "function" then
-        local ok, res = pcall(Net.json.get, url, {timeout = ms})
-        if ok then
-            local good, body = Net.okBody(res)
-            if good then return true, body end
-            if type(res) == "table" then refused = body end
-        end
-    end
-    if refused == nil and Net.get ~= nil then
-        local ok, res = pcall(Net.get, url)
-        if ok and type(res) == "string" then return true, res end
-    end
-    if refused == nil then
-        local ok, body = pcall(function() return game:HttpGet(url) end)
-        if ok and type(body) == "string" then return true, body end
-    end
-    return false, refused or "http unavailable"
+    flushDiag()
+    return false, firstErr or lastErr, nil
 end
 
-function Net.post(url, body, timeout)
-    local ms = timeout or 8000
-    local head = {["Content-Type"] = "application/json"}
-    if Net.req ~= nil then
-        local ok, res = pcall(Net.req, {Url = url, Method = "POST", Body = body, Headers = head, Timeout = ms})
-        if ok then
-            local good, txt = Net.okBody(res)
-            if good then return true, txt end
-        end
-    end
-    if Net.creq ~= nil then
-        local ok, res = pcall(Net.creq, {Url = url, Method = "POST", Body = body, Headers = head, Timeout = ms})
-        if ok then
-            local good, txt = Net.okBody(res)
-            if good then return true, txt end
-        end
-    end
-    if Net.json ~= nil and type(Net.json.post) == "function" then
-        local ok, res = pcall(Net.json.post, url, body, {timeout = ms, headers = head})
-        if ok then
-            local good, txt = Net.okBody(res)
-            if good then return true, txt end
-        end
-    end
-    return false, "http unavailable"
+function Net.fetch(url)
+    return Net.call("GET", url, nil, {})
+end
+
+function Net.post(url, body, headers)
+    return Net.call("POST", url, body, headers)
 end
 
 function Net.encode(t)
-    if Net.json ~= nil and type(Net.json.json_encode) == "function" then
-        local ok, txt = pcall(Net.json.json_encode, t)
+    if Net.http ~= nil and type(Net.http.json_encode) == "function" then
+        local ok, txt = pcall(Net.http.json_encode, t)
         if ok and type(txt) == "string" then return txt end
     end
-    local parts = {}
-    for k, v in pairs(t) do
-        if type(v) == "boolean" or type(v) == "number" then
-            parts[#parts + 1] = tostring(k) .. "=" .. tostring(v)
-        end
+    if Net.jsonLib ~= nil and type(Net.jsonLib.stringify) == "function" then
+        local ok, txt = pcall(Net.jsonLib.stringify, t)
+        if ok and type(txt) == "string" then return txt end
     end
-    return "?" .. table_concat(parts, "&")
+    if Net.hs ~= nil then
+        local ok, txt = pcall(function() return Net.hs:JSONEncode(t) end)
+        if ok and type(txt) == "string" then return txt end
+    end
+    return cloudJsonEncode(t)
 end
 
 function Net.decode(txt)
     if type(txt) ~= "string" or txt == "" then return nil end
-    if Net.json ~= nil and type(Net.json.json_decode) == "function" then
-        local ok, obj = pcall(Net.json.json_decode, txt)
+    if Net.http ~= nil and type(Net.http.json_decode) == "function" then
+        local ok, obj = pcall(Net.http.json_decode, txt)
         if ok then return obj end
-        return nil
     end
-    local out = {}
-    for pair in txt:gmatch("[A-Za-z_][A-Za-z0-9_]*=[^&]*") do
-        local k, v = pair:match("^([A-Za-z_][A-Za-z0-9_]*)=(.*)$")
-        if k ~= nil then
-            if v == "true" then
-                out[k] = true
-            elseif v == "false" then
-                out[k] = false
-            elseif tonumber(v) ~= nil then
-                out[k] = tonumber(v)
-            end
+    if Net.jsonLib ~= nil and type(Net.jsonLib.parse) == "function" then
+        local ok, obj = pcall(Net.jsonLib.parse, txt)
+        if ok then return obj end
+    end
+    if Net.hs ~= nil then
+        local ok, obj = pcall(function() return Net.hs:JSONDecode(txt) end)
+        if ok then return obj end
+    end
+    return cloudJsonDecode(txt)
+end
+
+function Net.canon(t)
+    return cloudJsonEncode(t)
+end
+
+local CLOUD_SKIP = {
+    cloud_cfg = true, cloud_name = true, cloud_token = true,
+    webhook_url = true, share_in = true,
+}
+
+local function cloudStrip(settings)
+    if type(settings) ~= "table" then return settings end
+    for k in pairs(CLOUD_SKIP) do settings[k] = nil end
+    return settings
+end
+
+local function cloudTrim(s)
+    if type(s) ~= "string" then return "" end
+    return s:match("^%s*(.-)%s*$") or ""
+end
+
+local function cloudField(key, fallback)
+    if type(Menu) == "table" and type(Menu.byKey) == "table" then
+        local it = Menu.byKey[key]
+        if it ~= nil and it.h ~= nil then
+            local ok, v = pcall(function() return it.h:get() end)
+            if ok and type(v) == "string" and v ~= "" then return v end
+            if ok and type(v) == "number" then return tostring(v) end
         end
     end
-    return out
+    return fallback
+end
+
+local function cloudBase()
+    local b = cloudTrim(cloudField("cloud_cfg", cfg.cloud_cfg))
+    if b == "" or b:find("^https?://") == nil then return nil end
+    b = b:gsub("#.*$", "")
+    if b:sub(-1) == "/" then b = b .. "cloud.php" end
+    return b
 end
 
 function Cloud.url(txt)
-    if type(txt) ~= "string" then return nil end
-    local t = txt:match("^%s*(.-)%s*$")
-    if t == "" or not t:find("^https?://") then return nil end
-    return t
+    if txt ~= nil then
+        local t = cloudTrim(txt)
+        if t == "" or t:find("^https?://") == nil then return nil end
+        return t
+    end
+    return cloudBase()
+end
+
+local function cloudName()
+    local n = cloudTrim(cloudField("cloud_name", cfg.cloud_name))
+    if n == "" then n = "user" end
+    if n:find("[^%w%-_]") ~= nil then return nil end
+    return n
+end
+
+local function cloudSlot()
+    local d = tostring(cloudField("slot", cfg.slot) or ""):match("(%d+)")
+    if d == nil then return "slot1" end
+    return "slot" .. d
+end
+
+local function cloudToken()
+    return cloudTrim(cloudField("cloud_token", cfg.cloud_token))
+end
+
+local function pctEncode(s)
+    return (s:gsub("[^%w%-_%.~]", function(c)
+        return string_format("%%%02X", string_byte(c))
+    end))
+end
+
+local function cloudEndpoint(action, withAuth)
+    local b = cloudBase()
+    if b == nil then return nil end
+    local sep = b:find("?", 1, true) and "&" or "?"
+    if action == "ping" then
+        return b .. sep .. "action=ping"
+    end
+    local u = b
+    if withAuth then
+        u = u .. sep .. "user=" .. pctEncode(cloudName() or "user")
+        u = u .. "&slot=" .. cloudSlot()
+        local t = cloudToken()
+        if t ~= "" then u = u .. "&token=" .. pctEncode(t) end
+    end
+    return u
+end
+
+local function cloudCheck()
+    if not Cloud.enabled then return nil, nil, nil, "http unavailable" end
+    local b = cloudBase()
+    if b == nil then return nil, nil, nil, "bad server URL" end
+    local n = cloudName()
+    if n == nil then return nil, nil, nil, "bad cloud user (letters, digits, _ and - only)" end
+    local t = cloudToken()
+    if #t < 6 then return nil, nil, nil, "cloud token too short (min 6 chars)" end
+    return b, n, t
+end
+
+local function cloudHeaders()
+    return { ["Content-Type"] = "application/json" }
+end
+
+local function cloudStatusErr(status, fallback)
+    if status == 401 then return "wrong token" end
+    if status == 404 then return fallback end
+    if status == 429 then return "rate limited, try again in a few seconds" end
+    return fallback
+end
+
+local function cloudErrWithDiag(err, status)
+    if status == nil and type(Net.diag) == "string" and Net.diag ~= "" then
+        return tostring(err) .. " [" .. Net.diag .. "]"
+    end
+    return err
 end
 
 local function unwrap(obj)
     if type(obj) ~= "table" then return nil end
-    if type(obj.settings) == "table" and (obj.kind == "phobia" or obj.name ~= nil or obj.version ~= nil) then
+    if type(obj.settings) == "table" then
         return obj.settings
+    end
+    if type(obj.options) == "table" then
+        return obj.options
     end
     return obj
 end
 
 local function pushText(txt, quiet)
-    local applied, skipped = Config.apply(unwrap(Net.decode(txt)), "cloud")
+    local obj = Net.decode(txt)
+    if type(obj) == "table" and obj.ok == false then
+        return false, tostring(obj.error or obj.message or "cloud error"), 0
+    end
+    local settings = unwrap(obj)
+    if type(settings) ~= "table" then return false, "bad server response", 0 end
+    cloudStrip(settings)
+    local applied, skipped = Config.apply(settings, "cloud")
     if applied == nil or applied == 0 then return false, "nothing to apply", 0 end
+    local respUser = (type(obj) == "table" and type(obj.user) == "string" and obj.user) or cloudName() or "user"
+    local respSlot = (type(obj) == "table" and type(obj.slot) == "string" and obj.slot) or cloudSlot()
+    Cloud.lastHash = respUser .. "/" .. respSlot .. ":" .. cloudHash(Net.canon(cloudStrip(Config.save())))
+    if type(obj) == "table" and type(obj.updated) == "number" then
+        Cloud.updated = obj.updated
+    end
     if not quiet then
         Cloud.last = applied .. " options"
         if Toast ~= nil and type(Toast.push) == "function" then
@@ -2621,51 +3047,169 @@ function Cloud.apply(txt, quiet)
 end
 
 function Cloud.payload()
-    return {kind = "phobia", name = cfg.name, version = cfg.version, saved = os.time(), settings = Config.save()}
+    local options = cloudStrip(Config.save())
+    return {
+        user = cloudName() or "user",
+        slot = cloudSlot(),
+        options = options,
+        settings = options,
+    }
 end
 
-function Cloud.save(url)
-    local u = Cloud.url(url)
-    if u == nil then return false, "bad url" end
-    if not Cloud.enabled then return false, "http unavailable" end
+local function cloudSettingsHash()
+    return cloudHash(Net.canon(cloudStrip(Config.save())))
+end
+
+local function cloudSpawn(fn)
+    local okT, t = pcall(function() return task end)
+    if okT and type(t) == "table" and type(t.spawn) == "function" then
+        t.spawn(fn)
+        return true
+    end
+    return false
+end
+
+local function cloudSaveCore(force)
+    if Cloud.busy then return false, "cloud busy" end
+    local _, name, token, err = cloudCheck()
+    if err ~= nil then
+        Cloud.err = err
+        return false, err
+    end
+    local hash = name .. "/" .. cloudSlot() .. ":" .. cloudSettingsHash()
+    if force ~= true and hash == Cloud.lastHash then return true end
+    local ep = cloudEndpoint("save", true)
+    if ep == nil then
+        Cloud.err = "bad server URL"
+        return false, Cloud.err
+    end
+    local body = Net.encode(Cloud.payload())
+    if type(body) ~= "string" or body == "" then
+        Cloud.err = "json encode failed"
+        return false, Cloud.err
+    end
     Cloud.busy = true
-    local ok, res = Net.post(u, Net.encode(Cloud.payload()))
+    local ok, res, status = Net.call("POST", ep, body, cloudHeaders(token))
     Cloud.busy = false
     if ok then
         Cloud.saved = Cloud.saved + 1
         Cloud.last = "saved"
         Cloud.err = ""
-        if cfg.log_cloud then logLine("cloud", "saved to " .. u) end
+        Cloud.lastHash = hash
+        if Toast ~= nil and type(Toast.push) == "function" then
+            Toast.push("cloud: uploaded " .. name .. "/" .. cloudSlot(), 2.2)
+        end
+        if cfg.log_cloud then logLine("cloud", "uploaded " .. name .. "/" .. cloudSlot() .. " (" .. tostring(#body) .. " bytes)") end
         return true
     end
-    Cloud.err = tostring(res)
-    if cfg.log_cloud then logLine("cloud", "save failed: " .. Cloud.err) end
+    Cloud.err = cloudErrWithDiag(cloudStatusErr(status, tostring(res)), status)
+    if cfg.log_cloud then logLine("cloud", "upload failed: " .. Cloud.err) end
     return false, Cloud.err
 end
 
-function Cloud.load(url, quiet)
-    local u = Cloud.url(url)
-    if u == nil then return false, "bad url" end
-    if not Cloud.enabled then return false, "http unavailable" end
+function Cloud.save(force, cb)
+    if type(cb) ~= "function" then return cloudSaveCore(force) end
+    local function go()
+        local a, b, c = cloudSaveCore(force)
+        cb(a, b, c)
+    end
+    if cloudSpawn(go) then return true, "pending" end
+    local a, b, c = cloudSaveCore(force)
+    cb(a, b, c)
+    return a, b, c
+end
+
+local function cloudLoadCore(quiet)
+    if Cloud.busy then return false, "cloud busy" end
+    local _, name, token, err = cloudCheck()
+    if err ~= nil then
+        Cloud.err = err
+        if not quiet and Toast ~= nil and type(Toast.push) == "function" then
+            Toast.push("cloud: " .. err, 2.6)
+        end
+        return false, err
+    end
+    local ep = cloudEndpoint("get", true)
+    if ep == nil then
+        Cloud.err = "bad server URL"
+        return false, Cloud.err
+    end
     Cloud.busy = true
-    local ok, body = Net.fetch(u)
+    local ok, body, status = Net.call("GET", ep, nil, {})
     Cloud.busy = false
     if not ok then
-        Cloud.err = tostring(body)
+        Cloud.err = cloudErrWithDiag(cloudStatusErr(status, tostring(body)), status)
+        if status == 404 then
+            Cloud.err = "config not found on server (upload first)"
+        end
         if not quiet and Toast ~= nil and type(Toast.push) == "function" then
             Toast.push("cloud: " .. Cloud.err, 2.6)
         end
+        if cfg.log_cloud then logLine("cloud", "download failed: " .. Cloud.err) end
         return false, Cloud.err
     end
     Cloud.fetched = Cloud.fetched + 1
     local good, a, b = pushText(body, quiet)
     if good then
         Cloud.err = ""
-        if cfg.log_cloud then logLine("cloud", "loaded from " .. u) end
+        if cfg.log_cloud then logLine("cloud", "downloaded " .. name .. "/" .. cloudSlot()) end
         return true, a, b
     end
     Cloud.err = tostring(a)
+    if cfg.log_cloud then logLine("cloud", "download failed: " .. Cloud.err) end
     return false, a
+end
+
+function Cloud.load(quiet, cb)
+    if type(cb) ~= "function" then return cloudLoadCore(quiet) end
+    local function go()
+        local a, b, c = cloudLoadCore(quiet)
+        cb(a, b, c)
+    end
+    if cloudSpawn(go) then return true, "pending" end
+    local a, b, c = cloudLoadCore(quiet)
+    cb(a, b, c)
+    return a, b, c
+end
+
+local function cloudPingCore()
+    if Cloud.busy then return false, "cloud busy" end
+    if not Cloud.enabled then return false, "http unavailable" end
+    local ep = cloudEndpoint("ping", false)
+    if ep == nil then return false, "bad server URL" end
+    Cloud.busy = true
+    local ok, body, status = Net.call("GET", ep, nil, {})
+    Cloud.busy = false
+    if not ok then return false, cloudErrWithDiag(tostring(body), status) end
+    local obj = Net.decode(body)
+    if type(obj) == "table" and obj.ok == true then return true, "server ok" end
+    return false, "bad server response"
+end
+
+function Cloud.ping(cb)
+    if type(cb) ~= "function" then return cloudPingCore() end
+    local function go()
+        local a, b = cloudPingCore()
+        cb(a, b)
+    end
+    if cloudSpawn(go) then return true, "pending" end
+    local a, b = cloudPingCore()
+    cb(a, b)
+    return a, b
+end
+
+function Cloud.tick(now)
+    if cfg.cloud_push ~= true or Cloud.busy then return end
+    if Cloud.pushAt == nil or now < Cloud.pushAt then return end
+    Cloud.pushAt = nil
+    local function go()
+        local ok, err = cloudSaveCore(false)
+        if not ok then
+            Cloud.pushAt = now + 60
+            if cfg.log_cloud then logLine("cloud", "auto-upload failed: " .. tostring(err)) end
+        end
+    end
+    if not cloudSpawn(go) then go() end
 end
 
 Clantag = { sig = nil, on = false, at = 0, fails = 0, applied = 0 }
@@ -2795,7 +3339,9 @@ function Cloud.shareCode()
     local data = Config.save()
     local parts = {}
     for k, v in pairs(data) do
-        if type(v) == "boolean" then
+        if CLOUD_SKIP[k] then
+            -- local-only values (server URL, token, webhook) never go into a share code
+        elseif type(v) == "boolean" then
             parts[#parts + 1] = k .. "=" .. (v and "1" or "0")
         elseif type(v) == "number" then
             parts[#parts + 1] = k .. "=" .. tostring(math_floor(v * 100 + 0.5) / 100)
@@ -2838,16 +3384,22 @@ function Cloud.useShareCode(code)
 end
 
 local function autoCloud()
-    if not Cloud.enabled then return end
-    local u = Cloud.url(cfg.cloud_cfg)
-    if u == nil then return end
-    local ok, n = Cloud.load(u, true)
-    if ok and type(n) == "number" and n > 0 then
-        if Toast ~= nil and type(Toast.push) == "function" then
-            Toast.push("cloud: " .. n .. " options", 2.4)
-        end
-        if cfg.log_cloud then logLine("cloud", "startup pull: " .. n .. " options") end
+    if not Cloud.enabled or cfg.cloud_auto ~= true then return end
+    local _, _, _, err = cloudCheck()
+    if err ~= nil then
+        if cfg.log_cloud then logLine("cloud", "startup pull skipped: " .. err) end
+        return
     end
+    Cloud.load(true, function(ok, n)
+        if ok and type(n) == "number" and n > 0 then
+            if Toast ~= nil and type(Toast.push) == "function" then
+                Toast.push("cloud: " .. n .. " options", 2.4)
+            end
+            if cfg.log_cloud then logLine("cloud", "startup pull: " .. n .. " options") end
+        elseif not ok and cfg.log_cloud then
+            logLine("cloud", "startup pull failed: " .. tostring(n))
+        end
+    end)
 end
 
 local NH = 44
@@ -9082,32 +9634,37 @@ local function runAction(act, now)
         announce("Config saved: " .. slot .. " (" .. tostring(n) .. " options"
             .. (Config.storage == "session" and ", session only: engine storage unavailable" or "") .. ")", 2, now)
     elseif act == "cloud_load" then
-        local u = Cloud.url(cfg.cloud_cfg)
-        if u == nil then
-            announce("Set a config URL first", 3, now)
-        elseif not Cloud.enabled then
+        if not Cloud.enabled then
             announce("HTTP is not available in this sandbox", 3, now)
         else
-            local ok, n = Cloud.load(u)
-            if ok then
-                announce("Cloud config loaded: " .. tostring(n) .. " options", 2, now)
-            else
-                announce("Cloud load failed: " .. tostring(n), 4, now)
-            end
+            Cloud.load(false, function(ok, n)
+                if ok then
+                    announce("Cloud config loaded: " .. tostring(n) .. " options", 2, now)
+                else
+                    announce("Cloud load failed: " .. tostring(n), 4, now)
+                end
+            end)
         end
     elseif act == "cloud_save" then
-        local u = Cloud.url(cfg.cloud_cfg)
-        if u == nil then
-            announce("Set a config URL first", 3, now)
-        elseif not Cloud.enabled then
+        if not Cloud.enabled then
             announce("HTTP is not available in this sandbox", 3, now)
         else
-            local ok, err = Cloud.save(u)
-            if ok then
-                announce("Config uploaded", 2, now)
-            else
-                announce("Cloud save failed: " .. tostring(err), 4, now)
-            end
+            Cloud.save(true, function(ok, err)
+                if ok then
+                    announce("Config uploaded", 2, now)
+                else
+                    announce("Cloud save failed: " .. tostring(err), 4, now)
+                end
+            end)
+        end
+    elseif act == "cloud_ping" then
+        if not Cloud.enabled then
+            announce("HTTP is not available in this sandbox", 3, now)
+        else
+            Cloud.ping(function(ok, msg)
+                announce(ok and ("Cloud: " .. tostring(msg)) or ("Cloud ping failed: " .. tostring(msg)),
+                    ok and 2 or 4, now)
+            end)
         end
     elseif act == "share_apply" then
         local ok, n = Cloud.useShareCode(cfg.share_in)
@@ -9438,6 +9995,7 @@ local function onTick()
     if S.dead then return end
     local now = clock()
     pcall(Clantag.poll, now)
+    pcall(Cloud.tick, now)
     if S.tickBusy and now - S.tickStart < 1 then return end
     S.tickBusy = true
     S.tickStart = now
@@ -9594,6 +10152,7 @@ local function onShutdown()
     if HUD.gui ~= nil then pcall(function() HUD.gui:Destroy() end) end
     if r3d ~= nil and type(r3d.clear) == "function" then pcall(r3d.clear) end
     pcall(Menu.save)
+    if cfg.cloud_push then pcall(Cloud.save, false) end
     if Resolver.dirty then pcall(Resolver.saveStats) end
     pcall(Resolver.printStats)
 end
@@ -9611,7 +10170,6 @@ end)
 applySettings()
 Resolver.loadStats()
 Me.handle()
-pcall(autoCloud)
 if not Cloud.enabled then
     log("cloud configs off: no http member", 245, 196, 92)
 end
@@ -9668,4 +10226,6 @@ Menu.load()
 Menu.onChange = applySettings
 Menu.sync(clock())
 Menu.ready = true
+pcall(autoCloud)
+Menu.sync(clock())
 end
