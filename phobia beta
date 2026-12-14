@@ -185,7 +185,7 @@ local API3 = {
 }
 
 local NAME    = "Phobia"
-local VERSION = "v1 Beta"
+local VERSION = "recode"
 
 local ACCENT_DEFAULT = Color3.fromRGB(108, 100, 212)
 local WHITE    = Color3.new(1, 1, 1)
@@ -827,8 +827,56 @@ function Me.head(now)
 end
 end
 
-local cfg = {}
+local cfg = {
+    ai_peek_step = 1, ai_peek_headonly = true,
+    ai_peek_refine = true, ai_peek_brake = true, ai_peek_radial = true,
+}
 local Bind = {}
+
+-- Only use a real, already registered native Backtrack element. Do not
+-- manufacture a flag when the game does not expose the feature to the user.
+Config.Backtrack = { ref = nil, active = false, owned = false }
+function Config.Backtrack.detect()
+    local B = Config.Backtrack
+    if not has(ui, "reference") then return false end
+    local ok, ref = pcall(ui.reference, "Misc_Backtrack")
+    if not ok or type(ref) ~= "table" or ref._flag ~= "Misc_Backtrack"
+        or ref._elem == nil or type(ref.get) ~= "function" or type(ref.set) ~= "function" then
+        return false
+    end
+    local okGet, value = pcall(ref.get, ref)
+    if not okGet or type(value) ~= "boolean" then return false end
+    B.ref = ref
+    return true
+end
+function Config.Backtrack.stop()
+    local B = Config.Backtrack
+    if B.owned and B.ref ~= nil then
+        local ok, current = pcall(B.ref.get, B.ref)
+        if ok and current == true then pcall(B.ref.set, B.ref, B.saved) end
+    end
+    B.owned = false
+    B.active = false
+    B.saved = nil
+end
+function Config.Backtrack.tick()
+    local B = Config.Backtrack
+    if B.ref == nil then return end
+    if cfg.bt_native ~= true then
+        if B.active then B.stop() end
+        return
+    end
+    if B.active then return end
+    B.active = true
+    local ok, previous = pcall(B.ref.get, B.ref)
+    if not ok or type(previous) ~= "boolean" then return end
+    B.saved = previous
+    if previous == false then
+        local okSet = pcall(B.ref.set, B.ref, true)
+        local okRead, current = pcall(B.ref.get, B.ref)
+        B.owned = okSet and okRead and current == true
+    end
+end
 Chat.canSay = false
 Chat.sending = 0
 Chat.sent = 0
@@ -920,14 +968,11 @@ local function commandRouter(sender, text)
     elseif cmd == "cloud" then
         if not Cloud.enabled then
             Chat.say("cloud: http is not available here")
-        elseif args == "ping" then
-            Cloud.ping(function(ok, msg)
-                Chat.say("cloud: " .. tostring(msg))
-            end)
+        elseif args == "" or Cloud.url(args) == nil then
+            Chat.say("cloud: " .. tostring(Cloud.url(cfg.cloud_cfg) or "no url set"))
         else
-            Cloud.load(false, function(ok, n)
-                Chat.say(ok and ("cloud: loaded " .. tostring(n) .. " options") or ("cloud: " .. tostring(n)))
-            end)
+            local ok, n = Cloud.load(Cloud.url(args))
+            Chat.say(ok and ("cloud: loaded " .. tostring(n) .. " options") or ("cloud: " .. tostring(n)))
         end
     end
 end
@@ -1224,7 +1269,6 @@ end
 function Menu.save()
     Menu.saveAt = nil
     dbWrite(DB_CONFIG, snapshot())
-    if Cloud ~= nil then Cloud.pushAt = clock() + 2 end
 end
 
 local function setValue(it, v)
@@ -1307,7 +1351,7 @@ function Config.apply(data, skip)
     if type(data) ~= "table" then return nil end
     local keys = {}
     for k, v in pairs(data) do
-        if cfg[k] ~= nil and Menu.byKey[k] ~= nil and k ~= skip then
+        if cfg[k] ~= nil and Menu.byKey[k] ~= nil and type(v) ~= "table" and k ~= skip then
             keys[#keys + 1] = k
         end
     end
@@ -1380,7 +1424,7 @@ Config.PRESETS = {
         aa_brute = true,
         aa_manual = false, aa_swap = false, aa_pose = true, aa_pose_side = "Right",
         fl = true, fl_mode = "Adaptive", fl_limit = 12, fl_cut = true,
-        peek = false, aa_statue = false, exp_latch = false, exp_pos = false,
+        peek = false, aa_statue = false, exp_pos = false,
         exp_pitch = false, exp_land = false,
         res = true, res_mode = "Default",
         res_log_miss = false,
@@ -1497,7 +1541,10 @@ function Menu.build()
         return m ~= "Adaptive" and m ~= "Spin" and m ~= "Off"
     end)
     combo(sAA, "aa_body", "Body yaw mode", { "Opposite", "Static", "Jitter", "Random", "Anti-brute", "Poison", "LBY" }, "Opposite", "aa")
-    keybind(sAA, "aa_invert", "Invert side", "Toggle", "aa", function() return cfg.aa_body == "Static" end)
+    keybind(sAA, "aa_invert", "Invert side", "Toggle", "aa", function()
+        return cfg.aa_body == "Static" or (cfg.aa_def == true
+            and (cfg.aa_air_body == "Static" or cfg.aa_peek_body == "Static"))
+    end)
     toggle(sAA, "aa_brute", "Anti brute-force", false, "aa")
     toggle(sAA, "def_breaker", "Defensive breaker", false, "aa")
     toggle(sAA, "aa_manual", "Manual yaw", false, "aa")
@@ -1505,7 +1552,7 @@ function Menu.build()
     keybind(sAA, "aa_right", "Manual right", "Toggle", "aa_manual", aaOn)
     toggle(sAA, "aa_swap", "Swap manual sides", false, "aa_manual", aaOn)
     toggle(sAA, "aa_pose", "Static fake pose", false, "aa")
-    combo(sAA, "aa_pose_side", "Fake pose side", { "Left", "Right", "Back" }, "Right", "aa_pose")
+    combo(sAA, "aa_pose_side", "Fake pose side", { "Left", "Right", "Back", "Adaptive" }, "Right", "aa_pose")
     toggle(sAA, "aa_fakepitch", "Fake pitch desync", false, "aa")
     combo(sAA, "aa_fp_mode", "Fake pitch mode", { "Down", "Up", "Jitter", "Random", "Zero" }, "Down", "aa_fakepitch")
     slider(sAA, "aa_fp_angle", "Fake pitch angle", -20, 20, 0, "deg", "aa_fakepitch")
@@ -1519,15 +1566,10 @@ function Menu.build()
     toggle(sLag, "fl_cut", "Cut lag on target", true, "fl")
 
     local sExp = tExp:new_section("Exploits", "Left")
-    toggle(sExp, "peek", "Double tap peek", false)
-    keybind(sExp, "peek_key", "Double tap peek key", "Hold", "peek")
-    slider(sExp, "peek_dmg", "Double tap damage", 1, 100, 10, "hp", "peek")
-    slider(sExp, "peek_hc", "Double tap hitchance", 1, 100, 35, "%", "peek")
     toggle(sExp, "aa_statue", "Standing step trap", false)
-    toggle(sExp, "exp_latch", "Desync latch freeze", false)
     toggle(sExp, "exp_pos", "Manual desync pose", false)
-    slider(sExp, "exp_pos_l", "Pose left", 0, 86, 86, "°", "exp_pos")
-    slider(sExp, "exp_pos_r", "Pose right", 0, 86, 86, "°", "exp_pos")
+    slider(sExp, "exp_pos_l", "Pose left", 0, 84, 84, "°", "exp_pos")
+    slider(sExp, "exp_pos_r", "Pose right", 0, 84, 84, "°", "exp_pos")
     toggle(sExp, "exp_pitch", "Pitch lock", false)
     choice(sExp, "exp_pitch_dir", "Pitch lock side", { "Down", "Up", "Zero" }, "Down", "exp_pitch")
     toggle(sExp, "exp_land", "Landing fake", false)
@@ -1539,9 +1581,8 @@ function Menu.build()
     toggle(sExp, "exp_poison", "Resolver poison", false)
     choice(sExp, "exp_poison_pitch", "Poison pitch", { "Up", "Down" }, "Up", "exp_poison")
     toggle(sExp, "autoinv", "Auto inverter", false)
-    choice(sExp, "autoinv_mode", "Auto inverter mode", { "On damage", "On my shot", "Timed" }, "On damage", "autoinv")
-    slider(sExp, "autoinv_ms", "Auto inverter interval", 60, 500, 150, "ms", "autoinv")
-    toggle(sExp, "exp_hideshots", "Hide shots", false)
+    choice(sExp, "autoinv_mode", "Auto inverter mode", { "Auto", "On damage", "On my shot", "Timed" }, "On damage", "autoinv")
+    slider(sExp, "autoinv_ms", "Auto inverter interval", 60, 500, 150, "ms", "autoinv", function() return cfg.autoinv_mode == "Timed" end)
     toggle(sExp, "exp_defburst", "Defensive burst", false)
     choice(sExp, "exp_defburst_trig", "Burst trigger", { "On shot", "Manual" }, "On shot", "exp_defburst")
     keybind(sExp, "exp_defburst_key", "Defensive burst key", "Toggle", "exp_defburst")
@@ -1551,20 +1592,16 @@ function Menu.build()
     toggle(sExp, "exp_freestand", "Freestanding desync", false)
     toggle(sExp, "exp_knifedt", "Knife DT shift", false)
 
+
     local sPeek = tExp:new_section("AI peek", "Right")
     toggle(sPeek, "ai_peek", "AI peek", false)
     keybind(sPeek, "ai_peek_key", "AI peek key", "Hold", "ai_peek")
     slider(sPeek, "ai_peek_range", "AI peek range", 4, 22, 12, "st", "ai_peek")
     slider(sPeek, "ai_peek_dmg", "AI peek min damage", 1, 60, 15, "hp", "ai_peek")
-    slider(sPeek, "ai_peek_step", "AI peek step", 1, 4, 1, "st", "ai_peek")
-    toggle(sPeek, "ai_peek_headonly", "AI peek head only", true, "ai_peek")
     toggle(sPeek, "ai_peek_wallbang", "AI peek wallbang", true, "ai_peek")
     toggle(sPeek, "ai_peek_predict", "AI peek predict", true, "ai_peek")
-    toggle(sPeek, "ai_peek_refine", "AI peek refine", true, "ai_peek")
-    toggle(sPeek, "ai_peek_brake", "AI peek brake", true, "ai_peek")
-    toggle(sPeek, "ai_peek_radial", "AI peek radial", true, "ai_peek")
     toggle(sPeek, "ai_peek_waitdt", "AI peek wait DT", false, "ai_peek")
-    toggle(sPeek, "ai_peek_teleport", "AI peek teleport back", false, "ai_peek")
+    toggle(sPeek, "peek_flush", "Flush fake lag on return", false, "ai_peek")
 
     local sDef = tAA:new_section("Defensive", "Right")
     toggle(sDef, "aa_def", "Defensive AA", false)
@@ -1588,10 +1625,19 @@ function Menu.build()
     toggle(sRes, "res_pitchdesync", "Pitch desync", true, "res")
     toggle(sRes, "res_log_miss", "Log resolver misses", false, "res")
     button(sRes, "res_reset", "Clear resolver memory", "res")
+    if Config.Backtrack.detect() then
+        toggle(sRes, "bt_native", "Use native Backtrack", false)
+    else
+        label(sRes, "bt_unavailable", "Native Backtrack unavailable")
+    end
 
     toggle(sRes, "lethal", "Lethal logic", false)
 
     local sAcc = tRage:new_section("Accuracy", "Right")
+    toggle(sAcc, "peek", "Peek damage / hitchance override", false)
+    keybind(sAcc, "peek_key", "Peek override key", "Hold", "peek")
+    slider(sAcc, "peek_dmg", "Peek minimum damage", 1, 100, 10, "hp", "peek")
+    slider(sAcc, "peek_hc", "Peek hitchance", 1, 100, 35, "%", "peek")
     toggle(sAcc, "airhc", "Airborne hitchance", false)
     slider(sAcc, "airhc_val", "Hitchance while airborne", 1, 100, 75, "%", "airhc")
     toggle(sAcc, "nshc", "No-scope hitchance", false)
@@ -1644,20 +1690,9 @@ function Menu.build()
 
     local names = soundNames()
     local sChat = tMisc:new_section("Chat & cloud", "Left")
-    textbox(sChat, "cloud_cfg", "Cloud server URL", "https://kamaai.viewdns.net/Phobia/cloud", "https://kamaai.viewdns.net/Phobia/cloud")
-    textbox(sChat, "cloud_name", "Cloud user", "user", "user")
-    local tokIt = textbox(sChat, "cloud_token", "Cloud password", "password (min 6 chars)", "")
-    pcall(function()
-        if tokIt ~= nil and tokIt.h ~= nil then
-            if type(tokIt.h.set_password) == "function" then tokIt.h:set_password(true) end
-            if type(tokIt.h.set_masked) == "function" then tokIt.h:set_masked(true) end
-        end
-    end)
-    toggle(sChat, "cloud_auto", "Auto-download on start", true)
-    toggle(sChat, "cloud_push", "Auto-upload changes", false)
-    button(sChat, "cloud_load", "Download from cloud")
-    button(sChat, "cloud_save", "Upload to cloud")
-    button(sChat, "cloud_ping", "Test server connection")
+    textbox(sChat, "cloud_cfg", "Cloud config URL", "https://...", "")
+    button(sChat, "cloud_load", "Download config")
+    button(sChat, "cloud_save", "Upload config")
     textbox(sChat, "share_in", "Share code input", "PHB1-...", "")
     button(sChat, "share_apply", "Import share code")
     button(sChat, "share_send", "Post share code in chat")
@@ -1701,9 +1736,6 @@ Cloud.last = ""
 Cloud.err = ""
 Cloud.fetched = 0
 Cloud.saved = 0
-Cloud.pushAt = nil
-Cloud.lastHash = nil
-Cloud.updated = 0
 
 do
 local PK = {
@@ -1760,7 +1792,9 @@ local function charFilter()
 end
 
 local function wsRay(from, dirVec)
-    if PK.rayP == nil then
+    local now = clock()
+    if PK.rayP == nil or (PK.rayP ~= false and now >= (PK.rayAt or 0)) then
+        PK.rayAt = now + 1.0
         local okP, rp = pcall(function()
             local p = RaycastParams.new()
             p.FilterType = Enum.RaycastFilterType.Exclude
@@ -1930,15 +1964,17 @@ local function selectCandidate(eye, targets)
                 end
             end
         end
-        local lowHp = t.hp <= 78
-        if (not headOnly or lowHp) and sc < minDmg and not (sc > 0 and sc >= t.hp) then
-            local bodyScore = lowHp and math_max(t.hp + 25, 95) or 60
-            if t.chest ~= nil and losClear(eye, t.chest) == true then
-                sc, aim, pred = math_max(sc, bodyScore), t.chest, false
-            elseif t.pelvis ~= nil and losClear(eye, t.pelvis) == true then
-                sc, aim, pred = math_max(sc, bodyScore), t.pelvis, false
-            elseif predict and t.moving and t.predChest ~= nil and losClear(eye, t.predChest) == true then
-                sc, aim, pred = math_max(sc, bodyScore), t.predChest, true
+        if sc < minDmg and not (sc > 0 and sc >= t.hp) and has(rage, "get_damage") then
+            -- Only consider body positions with an individually lethal estimate.
+            for _, part in ipairs({ "chest", "pelvis" }) do
+                local pos = part == "chest" and t.chest or t.pelvis
+                if pos ~= nil and losClear(eye, pos) == true then
+                    local okD, dmg = pcall(rage.get_damage, eye, t.p, part)
+                    if okD and type(dmg) == "number" and dmg >= t.hp + 1 then
+                        sc, aim, pred = dmg, pos, false
+                        break
+                    end
+                end
             end
         end
         if (sc >= minDmg or (sc > 0 and sc >= t.hp)) and sc > bestScore then
@@ -1952,14 +1988,18 @@ local function wallbangDamage(eye, t)
     if cfg.ai_peek_wallbang == false then return 0, nil end
     if not has(rage, "get_damage") then return 0, nil end
     local minDmg = cfg.ai_peek_dmg or 15
-    local headOnly = cfg.ai_peek_headonly ~= false
     local best, aim = 0, t.rawHead
     local okD, d = pcall(rage.get_damage, eye, t.p, "head")
     if okD and type(d) == "number" and d > best then best, aim = d, t.rawHead end
-    if (not headOnly or t.hp <= 78) and best < minDmg and not (best > 0 and best >= t.hp) then
-        local okC, dc = pcall(rage.get_damage, eye, t.p, "chest")
-        if okC and type(dc) == "number" and dc > best then
-            best, aim = dc, t.chest or t.rawHead
+    if best < minDmg and not (best > 0 and best >= t.hp) then
+        for _, part in ipairs({ "chest", "pelvis" }) do
+            local pos = part == "chest" and t.chest or t.pelvis
+            if pos ~= nil then
+                local okC, dc = pcall(rage.get_damage, eye, t.p, part)
+                if okC and type(dc) == "number" and dc >= t.hp + 1 and dc > best then
+                    best, aim = dc, pos
+                end
+            end
         end
     end
     return best, aim
@@ -2273,6 +2313,18 @@ local function toReturn(now, feet)
     PK.dmgForce = nil
     PK.phase = "return"
     PK.retreatAt = now
+    -- Optional packet release on retreat; this is not a teleport or a shift.
+    if cfg.peek_flush == true and has(aa, "unchoke") then
+        local shouldFlush = true
+        if has(aa, "is_fake_lag_choking") then
+            local okC, choking = pcall(aa.is_fake_lag_choking)
+            shouldFlush = okC and choking == true
+        end
+        if shouldFlush then
+            local okF = pcall(aa.unchoke)
+            if okF then PK.flushes = (PK.flushes or 0) + 1 end
+        end
+    end
     PK.teleported = false
     PK.brakeUntil, PK.stuckAt, PK.outStuckAt, PK.arrivedAt = 0, nil, nil, nil
     local back = feet ~= nil and PK.origin ~= nil and hLen(feet - PK.origin) or 6
@@ -2309,6 +2361,10 @@ local function applyPeekDamage()
     PK.dmgForce = want
 end
 
+function Rage.aiPeekStop()
+    if PK.phase ~= "idle" then toIdle() else releaseKeys() end
+end
+
 function Rage.aiPeekShot()
     if PK.phase ~= "out" then return end
     local now = clock()
@@ -2331,13 +2387,18 @@ function Rage.aiPeekTick()
     end
     local now = clock()
     local held = Bind.ai_peek_key == true
+    if not held then PK.rearm = false end
+    if PK.phase == "idle" and PK.rearm then return end
     local lp = entity and entity.get_local_player and entity.get_local_player()
     if lp == nil or get_hitbox == nil then
         if PK.phase ~= "idle" then toIdle() end
         return
     end
     local feet = feetOf(lp)
-    if feet == nil then return end
+    if feet == nil then
+        if PK.phase ~= "idle" then toIdle() end
+        return
+    end
     trackVel(feet, now)
     if PK.phase == "idle" or PK.floorY == nil then
         PK.floorY = feet.Y
@@ -2360,6 +2421,10 @@ function Rage.aiPeekTick()
 
     if PK.phase == "scan" then
         if not held then toIdle() return end
+        if hLen(feet - PK.origin) > 1.0 then
+            toReturn(now, feet)
+            return
+        end
         if PK.floorY == nil or hLen(feet - PK.origin) > 0.25 then PK.floorY = feet.Y end
         local dest, t, aim, eyeY, pred, score = updateScan(PK.origin, now)
         if dest ~= nil and t ~= nil then
@@ -2426,28 +2491,23 @@ function Rage.aiPeekTick()
     end
 
     if PK.phase == "return" then
-        if cfg.ai_peek_teleport == true and PK.fired and not PK.teleported
-            and (now - PK.retreatAt) >= 0.04 then
-            if has(aa, "force_teleport") and has(rage, "is_dt_active") then
-                local okA, act = pcall(rage.is_dt_active)
-                if okA and act == true then
-                    PK.teleported = true
-                    pcall(aa.force_teleport)
-                end
-            end
-        end
         local spd = math_sqrt(PK.velX * PK.velX + PK.velZ * PK.velZ)
         if spd < 0.8 and hLen(PK.origin - feet) > 0.5 then
             PK.stuckAt = PK.stuckAt or now
         else
             PK.stuckAt = nil
         end
-        if now >= PK.deadline or (PK.stuckAt ~= nil and (now - PK.stuckAt) > 0.26)
-            or steer(now, feet, PK.origin, 0.42, true) then
+        local failed = now >= PK.deadline or (PK.stuckAt ~= nil and (now - PK.stuckAt) > 0.26)
+        local arrived = false
+        if not failed then arrived = steer(now, feet, PK.origin, 0.42, true) end
+        if failed then
+            PK.rearm = held
+            toIdle()
+        elseif arrived then
             if held then
                 PK.phase = "scan"
-                PK.origin = feet
-                PK.floorY = feet.Y
+                -- Keep the activation position fixed while the key is held.
+                PK.floorY = PK.origin.Y
                 PK.fired, PK.firstShotAt, PK.lost = false, nil, 0
                 PK.arrivedAt, PK.stuckAt, PK.outStuckAt = nil, nil, nil
                 PK.job = nil
@@ -2461,576 +2521,168 @@ function Rage.aiPeekTick()
 end
 end
 local Net = {}
-Net.requests = {}
-Net.getters = {}
-Net.posters = {}
-Net.reqNames = {}
-Net.getNames = {}
-Net.postNames = {}
-Net.diag = ""
 do
     local ok, h = pcall(function() return http end)
-    if ok and type(h) == "table" then Net.http = h end
-end
-do
-    local ok, h = pcall(function() return json end)
-    if ok and type(h) == "table" then Net.jsonLib = h end
-end
-do
-    local hs = service("HttpService")
-    if hs ~= nil then Net.hs = hs end
-end
-do
-    local function addReq(fn, name)
-        if type(fn) == "function" then
-            Net.requests[#Net.requests + 1] = fn
-            Net.reqNames[#Net.reqNames + 1] = name or "request?"
-        end
+    if ok and type(h) == "table" and type(h.json_decode) == "function" then
+        Net.json = h
     end
-    local ok, r = pcall(function() return request end)
-    if ok then addReq(r, "request") end
-    ok, r = pcall(function() return http_request end)
-    if ok then addReq(r, "http_request") end
-    ok, r = pcall(function() return syn.request end)
-    if ok then addReq(r, "syn.request") end
-    if client ~= nil and type(client) == "table" then addReq(client.request, "client.request") end
-    if Net.http ~= nil then addReq(Net.http.request, "http.request") end
 end
 do
-    local function addGet(fn, name)
-        if type(fn) == "function" then
-            Net.getters[#Net.getters + 1] = fn
-            Net.getNames[#Net.getNames + 1] = name or "get?"
-        end
-    end
-    if Net.http ~= nil and type(Net.http.get) == "function" then
-        local httpGet = Net.http.get
-        addGet(function(url, headers) return httpGet(url, headers) end, "http.get")
-    end
     local ok, h = pcall(function() return http_get end)
-    if ok then addGet(h, "http_get") end
-    ok, h = pcall(function() return HttpGet end)
-    if ok then addGet(h, "HttpGet") end
-    local okG, hasHttpGet = pcall(function() return type(game.HttpGet) == "function" end)
-    if okG and hasHttpGet then
-        addGet(function(url) return game:HttpGet(url) end, "game:HttpGet")
-    end
-    if Net.hs ~= nil then
-        local hs = Net.hs
-        addGet(function(url) return hs:GetAsync(url) end, "HttpService:GetAsync")
+    if ok and type(h) == "function" and Net.json == nil then
+        Net.get = h
     end
 end
 do
-    if Net.http ~= nil and type(Net.http.post) == "function" then
-        local httpPost = Net.http.post
-        Net.posters[#Net.posters + 1] = function(url, body, headers)
-            return httpPost(url, body, "application/json", headers)
-        end
-        Net.postNames[#Net.postNames + 1] = "http.post"
-    end
-    if Net.hs ~= nil then
-        local hs = Net.hs
-        Net.posters[#Net.posters + 1] = function(url, body, headers)
-            return hs:PostAsync(url, body, "application/json", false, headers)
-        end
-        Net.postNames[#Net.postNames + 1] = "HttpService:PostAsync"
+    local ok, r = pcall(function() return request end)
+    if ok and type(r) == "function" then
+        Net.req = r
+    else
+        ok, r = pcall(function() return http_request end)
+        if ok and type(r) == "function" then Net.req = r end
     end
 end
-if #Net.requests > 0 or #Net.getters > 0 or #Net.posters > 0 then
+if client ~= nil and type(client) == "table" and type(client.request) == "function" then
+    Net.creq = client.request
+end
+if Net.req ~= nil or Net.creq ~= nil or Net.json ~= nil or Net.get ~= nil then
     Cloud.enabled = true
 end
 
-local function cloudJsonEscape(s)
-    local bs = string.char(92)
-    local out = { '"' }
-    for i = 1, #s do
-        local b = string_byte(s, i)
-        if b == 34 then out[#out + 1] = bs .. '"'
-        elseif b == 92 then out[#out + 1] = bs .. bs
-        elseif b == 10 then out[#out + 1] = bs .. "n"
-        elseif b == 13 then out[#out + 1] = bs .. "r"
-        elseif b == 9 then out[#out + 1] = bs .. "t"
-        elseif b == 8 then out[#out + 1] = bs .. "b"
-        elseif b == 12 then out[#out + 1] = bs .. "f"
-        elseif b < 32 then out[#out + 1] = bs .. "u" .. string_format("%04x", b)
-        else out[#out + 1] = string_sub(s, i, i) end
-    end
-    out[#out + 1] = '"'
-    return table_concat(out)
-end
-
-local cloudJsonEncode
-cloudJsonEncode = function(v, depth)
-    depth = depth or 0
-    if depth > 32 then return "null" end
-    local tv = type(v)
-    if tv == "nil" then
-        return "null"
-    elseif tv == "boolean" then
-        return v and "true" or "false"
-    elseif tv == "number" then
-        if v ~= v or v == math.huge or v == -math.huge then return "0" end
-        return tostring(v)
-    elseif tv == "string" then
-        return cloudJsonEscape(v)
-    elseif tv == "table" then
-        local n = #v
-        local count = 0
-        local isArr = n > 0
-        for k in pairs(v) do
-            count = count + 1
-            if type(k) ~= "number" or k < 1 or k ~= math_floor(k) then isArr = false end
-        end
-        if count ~= n then isArr = false end
-        local parts = {}
-        if isArr then
-            for i = 1, n do parts[#parts + 1] = cloudJsonEncode(v[i], depth + 1) end
-            return "[" .. table_concat(parts, ",") .. "]"
-        end
-        local keys = {}
-        for k in pairs(v) do
-            if type(k) == "string" or type(k) == "number" then keys[#keys + 1] = k end
-        end
-        table.sort(keys, function(a, b) return tostring(a) < tostring(b) end)
-        for i = 1, #keys do
-            local val = v[keys[i]]
-            local vt = type(val)
-            if vt ~= "function" and vt ~= "userdata" then
-                parts[#parts + 1] = cloudJsonEscape(tostring(keys[i])) .. ":" .. cloudJsonEncode(val, depth + 1)
-            end
-        end
-        return "{" .. table_concat(parts, ",") .. "}"
-    end
-    return "null"
-end
-
-local function cloudJsonDecode(txt)
-    if type(txt) ~= "string" or txt == "" then return nil end
-    local pos, len = 1, #txt
-    local parseValue
-    local function skipWs()
-        while pos <= len do
-            local c = txt:sub(pos, pos)
-            if c == " " or c == "\t" or c == "\n" or c == "\r" then pos = pos + 1 else break end
-        end
-    end
-    local function utf8(cp)
-        if cp < 128 then return string.char(cp) end
-        if cp < 2048 then return string.char(192 + math_floor(cp / 64), 128 + (cp % 64)) end
-        return string.char(224 + math_floor(cp / 4096), 128 + (math_floor(cp / 64) % 64), 128 + (cp % 64))
-    end
-    local function parseString()
-        pos = pos + 1
-        local out = {}
-        while pos <= len do
-            local c = txt:sub(pos, pos)
-            if c == '"' then
-                pos = pos + 1
-                return table_concat(out)
-            elseif c == "\\" then
-                local e = txt:sub(pos + 1, pos + 1)
-                if e == '"' then out[#out + 1] = '"' pos = pos + 2
-                elseif e == "\\" then out[#out + 1] = "\\" pos = pos + 2
-                elseif e == "/" then out[#out + 1] = "/" pos = pos + 2
-                elseif e == "n" then out[#out + 1] = "\n" pos = pos + 2
-                elseif e == "r" then out[#out + 1] = "\r" pos = pos + 2
-                elseif e == "t" then out[#out + 1] = "\t" pos = pos + 2
-                elseif e == "b" then out[#out + 1] = "\b" pos = pos + 2
-                elseif e == "f" then out[#out + 1] = "\f" pos = pos + 2
-                elseif e == "u" then
-                    local cp = tonumber(txt:sub(pos + 2, pos + 5), 16)
-                    if cp == nil then return nil end
-                    out[#out + 1] = utf8(cp)
-                    pos = pos + 6
-                else
-                    return nil
-                end
-            else
-                out[#out + 1] = c
-                pos = pos + 1
-            end
-        end
-        return nil
-    end
-    parseValue = function()
-        skipWs()
-        if pos > len then return nil end
-        local c = txt:sub(pos, pos)
-        if c == "{" then
-            pos = pos + 1
-            local obj = {}
-            skipWs()
-            if txt:sub(pos, pos) == "}" then pos = pos + 1 return obj end
-            while pos <= len do
-                skipWs()
-                if txt:sub(pos, pos) ~= '"' then return nil end
-                local key = parseString()
-                if key == nil then return nil end
-                skipWs()
-                if txt:sub(pos, pos) ~= ":" then return nil end
-                pos = pos + 1
-                obj[key] = parseValue()
-                skipWs()
-                local sep = txt:sub(pos, pos)
-                if sep == "}" then pos = pos + 1 return obj end
-                if sep ~= "," then return nil end
-                pos = pos + 1
-            end
-            return nil
-        elseif c == "[" then
-            pos = pos + 1
-            local arr = {}
-            skipWs()
-            if txt:sub(pos, pos) == "]" then pos = pos + 1 return arr end
-            while pos <= len do
-                arr[#arr + 1] = parseValue()
-                skipWs()
-                local sep = txt:sub(pos, pos)
-                if sep == "]" then pos = pos + 1 return arr end
-                if sep ~= "," then return nil end
-                pos = pos + 1
-            end
-            return nil
-        elseif c == '"' then
-            return parseString()
-        elseif txt:sub(pos, pos + 3) == "true" then
-            pos = pos + 4
-            return true
-        elseif txt:sub(pos, pos + 4) == "false" then
-            pos = pos + 5
-            return false
-        elseif txt:sub(pos, pos + 3) == "null" then
-            pos = pos + 4
-            return nil
-        else
-            local num = txt:match("^%-?%d+%.?%d*[eE][+%-]?%d+", pos) or txt:match("^%-?%d+%.?%d*", pos)
-            if num == nil then return nil end
-            pos = pos + #num
-            return tonumber(num)
-        end
-    end
-    return parseValue()
-end
-
-local function cloudHash(txt)
-    local h = 5381
-    for i = 1, #txt do
-        h = (h * 33 + string_byte(txt, i)) % 4294967296
-    end
-    return string_format("%08x", h)
-end
-
-function Net.errText(txt, status, res)
-    if type(txt) == "string" and txt ~= "" then
-        local obj = Net.decode(txt)
-        if type(obj) == "table" then
-            if type(obj.error) == "string" and obj.error ~= "" then return obj.error end
-            if type(obj.message) == "string" and obj.message ~= "" then return obj.message end
-        end
-        return txt:sub(1, 160)
-    end
+function Net.okBody(res)
+    if type(res) == "string" then return true, res end
     if type(res) == "table" then
-        if type(res.Error) == "string" and res.Error ~= "" then return res.Error end
-        if type(res.StatusMessage) == "string" and res.StatusMessage ~= "" then return res.StatusMessage end
-        if type(res.error) == "string" and res.error ~= "" then return res.error end
+        if res.Success == true or res.success == true then
+            return true, res.Body or res.body
+        end
+        if res.success == false or res.Success == false then
+            return false, tostring(res.status or res.StatusCode or res.message or "request failed")
+        end
+        if type(res.body) == "string" then return true, res.body end
     end
-    if status ~= nil then return "http " .. tostring(status) end
-    return "request failed"
+    return false, "bad response"
 end
 
-function Net.call(method, url, body, headers)
-    if type(url) ~= "string" or url == "" then return false, "bad url", nil end
-    headers = headers or {}
-    if body ~= nil and headers["Content-Type"] == nil then
-        headers["Content-Type"] = "application/json"
-    end
-    local lastErr = "http unavailable"
-    local firstErr = nil
-    local function tryRes(res)
-        if type(res) == "string" then return "ok", res, 200 end
-        if type(res) == "table" then
-            local status = tonumber(res.StatusCode or res.status or res.Status)
-            local txt = res.Body or res.body or res.Content or res.content
-            if res.Success == true or res.success == true then return "ok", txt, status end
-            if status ~= nil then
-                if status >= 200 and status < 300 then return "ok", txt, status end
-                return "answered", Net.errText(txt, status, res), status
-            end
-            if res.Success == false or res.success == false then
-                return "answered", Net.errText(txt, status, res), status
-            end
-            if type(txt) == "string" then return "ok", txt, status end
-            if res.Error ~= nil or res.error ~= nil then
-                return "none", Net.errText(txt, status, res), status
-            end
-        end
-        return "none", lastErr, nil
-    end
-    local opts = { Url = url, Method = method }
-    if headers ~= nil and next(headers) ~= nil then opts.Headers = headers end
-    if body ~= nil then opts.Body = body end
-    local diagParts = {}
-    local function note(label, txt)
-        diagParts[#diagParts + 1] = label .. ": " .. tostring(txt):sub(1, 90)
-    end
-    local function flushDiag()
-        Net.diag = table_concat(diagParts, "; "):sub(1, 400)
-    end
-    for i = 1, #Net.requests do
-        local label = Net.reqNames[i] or ("request#" .. i)
-        local ok, res = pcall(Net.requests[i], opts)
+function Net.fetch(url, timeout)
+    local ms = timeout or 8000
+    local refused
+    if Net.req ~= nil then
+        local ok, res = pcall(Net.req, {Url = url, Method = "GET", Timeout = ms})
         if ok then
-            local state, a, b = tryRes(res)
-            if state == "ok" then
-                Net.diag = ""
-                return true, a, b
-            end
-            lastErr = a
-            note(label, a .. " [status=" .. tostring(b) .. "]")
-            if firstErr == nil and state == "none" then firstErr = a end
-            if state == "answered" then
-                flushDiag()
-                return false, a, b
-            end
-        else
-            lastErr = tostring(res)
-            note(label, lastErr)
-            if firstErr == nil then firstErr = lastErr end
+            local good, body = Net.okBody(res)
+            if good then return true, body end
+            if type(res) == "table" then refused = body end
         end
     end
-    if method == "GET" then
-        for i = 1, #Net.getters do
-            local label = Net.getNames[i] or ("get#" .. i)
-            local ok, res = pcall(Net.getters[i], url, headers)
-            if ok then
-                local state, a, b = tryRes(res)
-                if state == "ok" then
-                    Net.diag = ""
-                    return true, a, b
-                end
-                lastErr = a
-                note(label, a .. " [status=" .. tostring(b) .. "]")
-                if state == "answered" then
-                    flushDiag()
-                    return false, a, b
-                end
-            else
-                lastErr = tostring(res)
-                note(label, lastErr)
-            end
-        end
-    else
-        for i = 1, #Net.posters do
-            local label = Net.postNames[i] or ("post#" .. i)
-            local ok, res = pcall(Net.posters[i], url, body, headers)
-            if ok then
-                local state, a, b = tryRes(res)
-                if state == "ok" then
-                    Net.diag = ""
-                    return true, a, b
-                end
-                lastErr = a
-                note(label, a .. " [status=" .. tostring(b) .. "]")
-                if state == "answered" then
-                    flushDiag()
-                    return false, a, b
-                end
-            else
-                lastErr = tostring(res)
-                note(label, lastErr)
-            end
+    if refused == nil and Net.creq ~= nil then
+        local ok, res = pcall(Net.creq, {Url = url, Method = "GET", Timeout = ms})
+        if ok then
+            local good, body = Net.okBody(res)
+            if good then return true, body end
+            if type(res) == "table" then refused = body end
         end
     end
-    flushDiag()
-    return false, firstErr or lastErr, nil
+    if refused == nil and Net.json ~= nil and type(Net.json.get) == "function" then
+        local ok, res = pcall(Net.json.get, url, {timeout = ms})
+        if ok then
+            local good, body = Net.okBody(res)
+            if good then return true, body end
+            if type(res) == "table" then refused = body end
+        end
+    end
+    if refused == nil and Net.get ~= nil then
+        local ok, res = pcall(Net.get, url)
+        if ok and type(res) == "string" then return true, res end
+    end
+    if refused == nil then
+        local ok, body = pcall(function() return game:HttpGet(url) end)
+        if ok and type(body) == "string" then return true, body end
+    end
+    return false, refused or "http unavailable"
 end
 
-function Net.fetch(url)
-    return Net.call("GET", url, nil, {})
-end
-
-function Net.post(url, body, headers)
-    return Net.call("POST", url, body, headers)
+function Net.post(url, body, timeout)
+    local ms = timeout or 8000
+    local head = {["Content-Type"] = "application/json"}
+    if Net.req ~= nil then
+        local ok, res = pcall(Net.req, {Url = url, Method = "POST", Body = body, Headers = head, Timeout = ms})
+        if ok then
+            local good, txt = Net.okBody(res)
+            if good then return true, txt end
+        end
+    end
+    if Net.creq ~= nil then
+        local ok, res = pcall(Net.creq, {Url = url, Method = "POST", Body = body, Headers = head, Timeout = ms})
+        if ok then
+            local good, txt = Net.okBody(res)
+            if good then return true, txt end
+        end
+    end
+    if Net.json ~= nil and type(Net.json.post) == "function" then
+        local ok, res = pcall(Net.json.post, url, body, {timeout = ms, headers = head})
+        if ok then
+            local good, txt = Net.okBody(res)
+            if good then return true, txt end
+        end
+    end
+    return false, "http unavailable"
 end
 
 function Net.encode(t)
-    if Net.http ~= nil and type(Net.http.json_encode) == "function" then
-        local ok, txt = pcall(Net.http.json_encode, t)
+    if Net.json ~= nil and type(Net.json.json_encode) == "function" then
+        local ok, txt = pcall(Net.json.json_encode, t)
         if ok and type(txt) == "string" then return txt end
     end
-    if Net.jsonLib ~= nil and type(Net.jsonLib.stringify) == "function" then
-        local ok, txt = pcall(Net.jsonLib.stringify, t)
-        if ok and type(txt) == "string" then return txt end
+    local parts = {}
+    for k, v in pairs(t) do
+        if type(v) == "boolean" or type(v) == "number" then
+            parts[#parts + 1] = tostring(k) .. "=" .. tostring(v)
+        end
     end
-    if Net.hs ~= nil then
-        local ok, txt = pcall(function() return Net.hs:JSONEncode(t) end)
-        if ok and type(txt) == "string" then return txt end
-    end
-    return cloudJsonEncode(t)
+    return "?" .. table_concat(parts, "&")
 end
 
 function Net.decode(txt)
     if type(txt) ~= "string" or txt == "" then return nil end
-    if Net.http ~= nil and type(Net.http.json_decode) == "function" then
-        local ok, obj = pcall(Net.http.json_decode, txt)
+    if Net.json ~= nil and type(Net.json.json_decode) == "function" then
+        local ok, obj = pcall(Net.json.json_decode, txt)
         if ok then return obj end
+        return nil
     end
-    if Net.jsonLib ~= nil and type(Net.jsonLib.parse) == "function" then
-        local ok, obj = pcall(Net.jsonLib.parse, txt)
-        if ok then return obj end
-    end
-    if Net.hs ~= nil then
-        local ok, obj = pcall(function() return Net.hs:JSONDecode(txt) end)
-        if ok then return obj end
-    end
-    return cloudJsonDecode(txt)
-end
-
-function Net.canon(t)
-    return cloudJsonEncode(t)
-end
-
-local CLOUD_SKIP = {
-    cloud_cfg = true, cloud_name = true, cloud_token = true,
-    webhook_url = true, share_in = true,
-}
-
-local function cloudStrip(settings)
-    if type(settings) ~= "table" then return settings end
-    for k in pairs(CLOUD_SKIP) do settings[k] = nil end
-    return settings
-end
-
-local function cloudTrim(s)
-    if type(s) ~= "string" then return "" end
-    return s:match("^%s*(.-)%s*$") or ""
-end
-
-local function cloudField(key, fallback)
-    if type(Menu) == "table" and type(Menu.byKey) == "table" then
-        local it = Menu.byKey[key]
-        if it ~= nil and it.h ~= nil then
-            local ok, v = pcall(function() return it.h:get() end)
-            if ok and type(v) == "string" and v ~= "" then return v end
-            if ok and type(v) == "number" then return tostring(v) end
+    local out = {}
+    for pair in txt:gmatch("[A-Za-z_][A-Za-z0-9_]*=[^&]*") do
+        local k, v = pair:match("^([A-Za-z_][A-Za-z0-9_]*)=(.*)$")
+        if k ~= nil then
+            if v == "true" then
+                out[k] = true
+            elseif v == "false" then
+                out[k] = false
+            elseif tonumber(v) ~= nil then
+                out[k] = tonumber(v)
+            end
         end
     end
-    return fallback
-end
-
-local function cloudBase()
-    local b = cloudTrim(cloudField("cloud_cfg", cfg.cloud_cfg))
-    if b == "" or b:find("^https?://") == nil then return nil end
-    b = b:gsub("#.*$", "")
-    if b:sub(-1) == "/" then b = b .. "cloud.php" end
-    return b
+    return out
 end
 
 function Cloud.url(txt)
-    if txt ~= nil then
-        local t = cloudTrim(txt)
-        if t == "" or t:find("^https?://") == nil then return nil end
-        return t
-    end
-    return cloudBase()
-end
-
-local function cloudName()
-    local n = cloudTrim(cloudField("cloud_name", cfg.cloud_name))
-    if n == "" then n = "user" end
-    if n:find("[^%w%-_]") ~= nil then return nil end
-    return n
-end
-
-local function cloudSlot()
-    local d = tostring(cloudField("slot", cfg.slot) or ""):match("(%d+)")
-    if d == nil then return "slot1" end
-    return "slot" .. d
-end
-
-local function cloudToken()
-    return cloudTrim(cloudField("cloud_token", cfg.cloud_token))
-end
-
-local function pctEncode(s)
-    return (s:gsub("[^%w%-_%.~]", function(c)
-        return string_format("%%%02X", string_byte(c))
-    end))
-end
-
-local function cloudEndpoint(action, withAuth)
-    local b = cloudBase()
-    if b == nil then return nil end
-    local sep = b:find("?", 1, true) and "&" or "?"
-    if action == "ping" then
-        return b .. sep .. "action=ping"
-    end
-    local u = b
-    if withAuth then
-        u = u .. sep .. "user=" .. pctEncode(cloudName() or "user")
-        u = u .. "&slot=" .. cloudSlot()
-        local t = cloudToken()
-        if t ~= "" then u = u .. "&token=" .. pctEncode(t) end
-    end
-    return u
-end
-
-local function cloudCheck()
-    if not Cloud.enabled then return nil, nil, nil, "http unavailable" end
-    local b = cloudBase()
-    if b == nil then return nil, nil, nil, "bad server URL" end
-    local n = cloudName()
-    if n == nil then return nil, nil, nil, "bad cloud user (letters, digits, _ and - only)" end
-    local t = cloudToken()
-    if #t < 6 then return nil, nil, nil, "cloud token too short (min 6 chars)" end
-    return b, n, t
-end
-
-local function cloudHeaders()
-    return { ["Content-Type"] = "application/json" }
-end
-
-local function cloudStatusErr(status, fallback)
-    if status == 401 then return "wrong token" end
-    if status == 404 then return fallback end
-    if status == 429 then return "rate limited, try again in a few seconds" end
-    return fallback
-end
-
-local function cloudErrWithDiag(err, status)
-    if status == nil and type(Net.diag) == "string" and Net.diag ~= "" then
-        return tostring(err) .. " [" .. Net.diag .. "]"
-    end
-    return err
+    if type(txt) ~= "string" then return nil end
+    local t = txt:match("^%s*(.-)%s*$")
+    if t == "" or not t:find("^https?://") then return nil end
+    return t
 end
 
 local function unwrap(obj)
     if type(obj) ~= "table" then return nil end
-    if type(obj.settings) == "table" then
+    if type(obj.settings) == "table" and (obj.kind == "phobia" or obj.name ~= nil or obj.version ~= nil) then
         return obj.settings
-    end
-    if type(obj.options) == "table" then
-        return obj.options
     end
     return obj
 end
 
 local function pushText(txt, quiet)
-    local obj = Net.decode(txt)
-    if type(obj) == "table" and obj.ok == false then
-        return false, tostring(obj.error or obj.message or "cloud error"), 0
-    end
-    local settings = unwrap(obj)
-    if type(settings) ~= "table" then return false, "bad server response", 0 end
-    cloudStrip(settings)
-    local applied, skipped = Config.apply(settings, "cloud")
+    local applied, skipped = Config.apply(unwrap(Net.decode(txt)), "cloud")
     if applied == nil or applied == 0 then return false, "nothing to apply", 0 end
-    local respUser = (type(obj) == "table" and type(obj.user) == "string" and obj.user) or cloudName() or "user"
-    local respSlot = (type(obj) == "table" and type(obj.slot) == "string" and obj.slot) or cloudSlot()
-    Cloud.lastHash = respUser .. "/" .. respSlot .. ":" .. cloudHash(Net.canon(cloudStrip(Config.save())))
-    if type(obj) == "table" and type(obj.updated) == "number" then
-        Cloud.updated = obj.updated
-    end
     if not quiet then
         Cloud.last = applied .. " options"
         if Toast ~= nil and type(Toast.push) == "function" then
@@ -3047,169 +2699,51 @@ function Cloud.apply(txt, quiet)
 end
 
 function Cloud.payload()
-    local options = cloudStrip(Config.save())
-    return {
-        user = cloudName() or "user",
-        slot = cloudSlot(),
-        options = options,
-        settings = options,
-    }
+    return {kind = "phobia", name = cfg.name, version = cfg.version, saved = os.time(), settings = Config.save()}
 end
 
-local function cloudSettingsHash()
-    return cloudHash(Net.canon(cloudStrip(Config.save())))
-end
-
-local function cloudSpawn(fn)
-    local okT, t = pcall(function() return task end)
-    if okT and type(t) == "table" and type(t.spawn) == "function" then
-        t.spawn(fn)
-        return true
-    end
-    return false
-end
-
-local function cloudSaveCore(force)
-    if Cloud.busy then return false, "cloud busy" end
-    local _, name, token, err = cloudCheck()
-    if err ~= nil then
-        Cloud.err = err
-        return false, err
-    end
-    local hash = name .. "/" .. cloudSlot() .. ":" .. cloudSettingsHash()
-    if force ~= true and hash == Cloud.lastHash then return true end
-    local ep = cloudEndpoint("save", true)
-    if ep == nil then
-        Cloud.err = "bad server URL"
-        return false, Cloud.err
-    end
-    local body = Net.encode(Cloud.payload())
-    if type(body) ~= "string" or body == "" then
-        Cloud.err = "json encode failed"
-        return false, Cloud.err
-    end
+function Cloud.save(url)
+    local u = Cloud.url(url)
+    if u == nil then return false, "bad url" end
+    if not Cloud.enabled then return false, "http unavailable" end
     Cloud.busy = true
-    local ok, res, status = Net.call("POST", ep, body, cloudHeaders(token))
+    local ok, res = Net.post(u, Net.encode(Cloud.payload()))
     Cloud.busy = false
     if ok then
         Cloud.saved = Cloud.saved + 1
         Cloud.last = "saved"
         Cloud.err = ""
-        Cloud.lastHash = hash
-        if Toast ~= nil and type(Toast.push) == "function" then
-            Toast.push("cloud: uploaded " .. name .. "/" .. cloudSlot(), 2.2)
-        end
-        if cfg.log_cloud then logLine("cloud", "uploaded " .. name .. "/" .. cloudSlot() .. " (" .. tostring(#body) .. " bytes)") end
+        if cfg.log_cloud then logLine("cloud", "saved to " .. u) end
         return true
     end
-    Cloud.err = cloudErrWithDiag(cloudStatusErr(status, tostring(res)), status)
-    if cfg.log_cloud then logLine("cloud", "upload failed: " .. Cloud.err) end
+    Cloud.err = tostring(res)
+    if cfg.log_cloud then logLine("cloud", "save failed: " .. Cloud.err) end
     return false, Cloud.err
 end
 
-function Cloud.save(force, cb)
-    if type(cb) ~= "function" then return cloudSaveCore(force) end
-    local function go()
-        local a, b, c = cloudSaveCore(force)
-        cb(a, b, c)
-    end
-    if cloudSpawn(go) then return true, "pending" end
-    local a, b, c = cloudSaveCore(force)
-    cb(a, b, c)
-    return a, b, c
-end
-
-local function cloudLoadCore(quiet)
-    if Cloud.busy then return false, "cloud busy" end
-    local _, name, token, err = cloudCheck()
-    if err ~= nil then
-        Cloud.err = err
-        if not quiet and Toast ~= nil and type(Toast.push) == "function" then
-            Toast.push("cloud: " .. err, 2.6)
-        end
-        return false, err
-    end
-    local ep = cloudEndpoint("get", true)
-    if ep == nil then
-        Cloud.err = "bad server URL"
-        return false, Cloud.err
-    end
+function Cloud.load(url, quiet)
+    local u = Cloud.url(url)
+    if u == nil then return false, "bad url" end
+    if not Cloud.enabled then return false, "http unavailable" end
     Cloud.busy = true
-    local ok, body, status = Net.call("GET", ep, nil, {})
+    local ok, body = Net.fetch(u)
     Cloud.busy = false
     if not ok then
-        Cloud.err = cloudErrWithDiag(cloudStatusErr(status, tostring(body)), status)
-        if status == 404 then
-            Cloud.err = "config not found on server (upload first)"
-        end
+        Cloud.err = tostring(body)
         if not quiet and Toast ~= nil and type(Toast.push) == "function" then
             Toast.push("cloud: " .. Cloud.err, 2.6)
         end
-        if cfg.log_cloud then logLine("cloud", "download failed: " .. Cloud.err) end
         return false, Cloud.err
     end
     Cloud.fetched = Cloud.fetched + 1
     local good, a, b = pushText(body, quiet)
     if good then
         Cloud.err = ""
-        if cfg.log_cloud then logLine("cloud", "downloaded " .. name .. "/" .. cloudSlot()) end
+        if cfg.log_cloud then logLine("cloud", "loaded from " .. u) end
         return true, a, b
     end
     Cloud.err = tostring(a)
-    if cfg.log_cloud then logLine("cloud", "download failed: " .. Cloud.err) end
     return false, a
-end
-
-function Cloud.load(quiet, cb)
-    if type(cb) ~= "function" then return cloudLoadCore(quiet) end
-    local function go()
-        local a, b, c = cloudLoadCore(quiet)
-        cb(a, b, c)
-    end
-    if cloudSpawn(go) then return true, "pending" end
-    local a, b, c = cloudLoadCore(quiet)
-    cb(a, b, c)
-    return a, b, c
-end
-
-local function cloudPingCore()
-    if Cloud.busy then return false, "cloud busy" end
-    if not Cloud.enabled then return false, "http unavailable" end
-    local ep = cloudEndpoint("ping", false)
-    if ep == nil then return false, "bad server URL" end
-    Cloud.busy = true
-    local ok, body, status = Net.call("GET", ep, nil, {})
-    Cloud.busy = false
-    if not ok then return false, cloudErrWithDiag(tostring(body), status) end
-    local obj = Net.decode(body)
-    if type(obj) == "table" and obj.ok == true then return true, "server ok" end
-    return false, "bad server response"
-end
-
-function Cloud.ping(cb)
-    if type(cb) ~= "function" then return cloudPingCore() end
-    local function go()
-        local a, b = cloudPingCore()
-        cb(a, b)
-    end
-    if cloudSpawn(go) then return true, "pending" end
-    local a, b = cloudPingCore()
-    cb(a, b)
-    return a, b
-end
-
-function Cloud.tick(now)
-    if cfg.cloud_push ~= true or Cloud.busy then return end
-    if Cloud.pushAt == nil or now < Cloud.pushAt then return end
-    Cloud.pushAt = nil
-    local function go()
-        local ok, err = cloudSaveCore(false)
-        if not ok then
-            Cloud.pushAt = now + 60
-            if cfg.log_cloud then logLine("cloud", "auto-upload failed: " .. tostring(err)) end
-        end
-    end
-    if not cloudSpawn(go) then go() end
 end
 
 Clantag = { sig = nil, on = false, at = 0, fails = 0, applied = 0 }
@@ -3339,9 +2873,7 @@ function Cloud.shareCode()
     local data = Config.save()
     local parts = {}
     for k, v in pairs(data) do
-        if CLOUD_SKIP[k] then
-            -- local-only values (server URL, token, webhook) never go into a share code
-        elseif type(v) == "boolean" then
+        if type(v) == "boolean" then
             parts[#parts + 1] = k .. "=" .. (v and "1" or "0")
         elseif type(v) == "number" then
             parts[#parts + 1] = k .. "=" .. tostring(math_floor(v * 100 + 0.5) / 100)
@@ -3384,22 +2916,16 @@ function Cloud.useShareCode(code)
 end
 
 local function autoCloud()
-    if not Cloud.enabled or cfg.cloud_auto ~= true then return end
-    local _, _, _, err = cloudCheck()
-    if err ~= nil then
-        if cfg.log_cloud then logLine("cloud", "startup pull skipped: " .. err) end
-        return
-    end
-    Cloud.load(true, function(ok, n)
-        if ok and type(n) == "number" and n > 0 then
-            if Toast ~= nil and type(Toast.push) == "function" then
-                Toast.push("cloud: " .. n .. " options", 2.4)
-            end
-            if cfg.log_cloud then logLine("cloud", "startup pull: " .. n .. " options") end
-        elseif not ok and cfg.log_cloud then
-            logLine("cloud", "startup pull failed: " .. tostring(n))
+    if not Cloud.enabled then return end
+    local u = Cloud.url(cfg.cloud_cfg)
+    if u == nil then return end
+    local ok, n = Cloud.load(u, true)
+    if ok and type(n) == "number" and n > 0 then
+        if Toast ~= nil and type(Toast.push) == "function" then
+            Toast.push("cloud: " .. n .. " options", 2.4)
         end
-    end)
+        if cfg.log_cloud then logLine("cloud", "startup pull: " .. n .. " options") end
+    end
 end
 
 local NH = 44
@@ -3530,6 +3056,8 @@ local function newLife(s)
     s.hyp = 0
     s.directOff = nil
     s.directUntil = nil
+    s.fastDirect = false
+    s.fastHitAt = nil
     s.jitHist = nil
     s.jitN = 0
     s.nPrevEye = nil
@@ -3541,12 +3069,12 @@ local function newLife(s)
 end
 
 local function snapshot(s, p)
-    local baim, safe = "-", "-"
+    local baim, safe = nil, nil
     if plist_get ~= nil then
         local ok, v = pcall(plist_get, p, K_BAIM)
-        if ok and v ~= nil and v ~= false then baim = v end
+        if ok then baim = v end
         ok, v = pcall(plist_get, p, K_SAFE)
-        if ok and v ~= nil and v ~= false then safe = v end
+        if ok then safe = v end
     end
     s.saved = { baim, safe }
     s.aBaim = baim
@@ -3554,6 +3082,15 @@ local function snapshot(s, p)
 end
 
 Contention = nil
+
+function Resolver.writePlist(player, key, value)
+    local ok, result = pcall(plist_set, player, key, value)
+    if not ok or result == false then
+        Resolver.writeFailures = (Resolver.writeFailures or 0) + 1
+        return false
+    end
+    return true
+end
 
 local function applyOverrides(s, p, force, ang, pf, pv, baim, safe, now, isTarget)
     if s.saved == nil then snapshot(s, p) end
@@ -3587,8 +3124,7 @@ local function applyOverrides(s, p, force, ang, pf, pv, baim, safe, now, isTarge
             end
         end
         if write then
-            plist_set(p, K_YAW, y)
-            s.aYaw = y
+            if Resolver.writePlist(p, K_YAW, y) then s.aYaw = y end
         end
         if isTarget and s.aYaw == y then
             Resolver.liveYaw = y
@@ -3598,41 +3134,38 @@ local function applyOverrides(s, p, force, ang, pf, pv, baim, safe, now, isTarge
             Resolver.ownLife = s.life
         end
         if first then
-            plist_set(p, K_FORCE, true)
-            s.aForce = true
+            if Resolver.writePlist(p, K_FORCE, true) then s.aForce = true end
         end
     elseif s.aForce then
-        plist_set(p, K_FORCE, false)
-        s.aForce = false
-        s.aYaw = nil
+        if Resolver.writePlist(p, K_FORCE, false) then
+            s.aForce = false
+            s.aYaw = nil
+        end
     end
 
     if pf then
         local v = math_floor(pv + 0.5)
         if refresh or s.aPV ~= v then
-            plist_set(p, K_PV, v)
-            s.aPV = v
+            if Resolver.writePlist(p, K_PV, v) then s.aPV = v end
         end
         if refresh or not s.aPF then
-            plist_set(p, K_PF, true)
-            s.aPF = true
+            if Resolver.writePlist(p, K_PF, true) then s.aPF = true end
         end
     elseif s.aPF then
-        plist_set(p, K_PF, false)
-        s.aPF = false
-        s.aPV = nil
+        if Resolver.writePlist(p, K_PF, false) then
+            s.aPF = false
+            s.aPV = nil
+        end
     end
 
     local saved = s.saved
     local bv = baim and "Force" or saved[1]
     if s.aBaim ~= bv or (refresh and baim) then
-        plist_set(p, K_BAIM, bv)
-        s.aBaim = bv
+        if Resolver.writePlist(p, K_BAIM, bv) then s.aBaim = bv end
     end
     local sv = safe and "Force" or saved[2]
     if s.aSafe ~= sv or (refresh and safe) then
-        plist_set(p, K_SAFE, sv)
-        s.aSafe = sv
+        if Resolver.writePlist(p, K_SAFE, sv) then s.aSafe = sv end
     end
 end
 
@@ -4178,6 +3711,7 @@ function Resolver.aaSig(s, dd, jitter, yaw, prev)
 end
 
 function Resolver.onAAChange(s, now)
+    s.fastDirect = false
     s.directOff = nil
     s.directUntil = nil
     if s.nMem ~= nil then
@@ -4673,6 +4207,10 @@ local function updateEnemy(s, p, now, tickN, isTarget, full, doResolve, lethalTh
         end
     end
 
+    if s.fastDirect and (cfg.fast_res ~= true or jitter or s.defActive or s.flick
+        or s.directKey ~= bucket or now >= (s.directUntil or 0)) then
+        s.fastDirect, s.directOff, s.directUntil = false, nil, nil
+    end
     local hyp, ang = 0, yaw
     if legit then
         ang = wrap180(ref)
@@ -4688,13 +4226,14 @@ local function updateEnemy(s, p, now, tickN, isTarget, full, doResolve, lethalTh
             end
             s.lead = lead
         end
+        if cfg.fast_res == true then s.lead = lead end
         if s.directOff ~= nil and s.directUntil ~= nil and now < s.directUntil
             and (s.directKey == nil or s.directKey == bucket) then
             ang = wrap180(lby + s.directOff + lead)
             s.nTag = "NEU:DIR"
         else
             local animOff, torsoOff = nil, nil
-            if isTarget and Resolver.animOK then
+            if cfg.res_anim == true and isTarget and Resolver.animOK then
                 local okA, anim = pcall(get_anim, p)
                 if okA and type(anim) == "table" then
                     if type(anim.dual_feet_yaw) == "number" then animOff = wrap180(anim.dual_feet_yaw - lby) end
@@ -4702,7 +4241,7 @@ local function updateEnemy(s, p, now, tickN, isTarget, full, doResolve, lethalTh
                     if animOff ~= nil then Resolver.animUsed = (Resolver.animUsed or 0) + 1 end
                 end
             end
-            if animOff == nil and isTarget then
+            if cfg.res_anim == true and animOff == nil and isTarget then
                 Resolver.animLby = lby
                 local okA, o = pcall(Resolver.animRead, p, now)
                 if okA and o ~= nil and Resolver.animUsable(s, o, now) then
@@ -4741,8 +4280,14 @@ local function updateEnemy(s, p, now, tickN, isTarget, full, doResolve, lethalTh
             local rSide = 0
             if isTarget and Resolver.canRInfo then
                 local okRI, ri = pcall(rage.get_resolver_info, p)
-                if okRI and type(ri) == "table" and type(ri.side) == "number" then
-                    rSide = ri.side
+                if okRI and type(ri) == "table" then
+                    local side = ri.side_number or ri.side
+                    if type(side) == "number" then
+                        rSide = side > 0 and 1 or (side < 0 and -1 or 0)
+                    elseif type(side) == "string" then
+                        side = string_lower(side)
+                        if side == "left" then rSide = -1 elseif side == "right" then rSide = 1 end
+                    end
                     if rSide ~= 0 then Resolver.rInfoUsed = (Resolver.rInfoUsed or 0) + 1 end
                 end
             end
@@ -4753,7 +4298,7 @@ local function updateEnemy(s, p, now, tickN, isTarget, full, doResolve, lethalTh
                 flipSide = (flips % 2 == 1) and -s.gapSign or s.gapSign
             end
             local peekSide = 0
-            if isTarget and type(info.velocity) == "table" then
+            if isTarget and isVec(info.velocity) then
                 local vel = info.velocity
                 if type(vel.X) == "number" and type(vel.Z) == "number" then
                     local rad = math.rad(yaw)
@@ -4893,8 +4438,13 @@ function Resolver.animRead(p, now)
     local R = Resolver
     if R.animBroken then return nil end
     if entity.get_anim_state == nil then R.animBroken = true return nil end
+    if now < (R.animRetryAt or 0) then return nil end
     local ok, a = pcall(entity.get_anim_state, p)
-    if not ok then R.animBroken = true return nil end
+    if not ok then
+        R.animFails = (R.animFails or 0) + 1
+        R.animRetryAt = now + 2
+        return nil
+    end
     if type(a) ~= "table" then return nil end
     local eye = a.eye_angles_y
     local feet = a.goal_feet_yaw
@@ -4908,8 +4458,10 @@ function Resolver.animRead(p, now)
     end
     if type(off) ~= "number" then return nil end
     if math_abs(off) < 2 then
+        -- In this game goal_feet_yaw is derived from the same LBY reference.
+        -- Treat the redundant zero as unavailable, not as independent proof.
         R.animZero = (R.animZero or 0) + 1
-        off = 0
+        return nil
     else
         R.animZero = 0
     end
@@ -4936,16 +4488,15 @@ function Resolver.verify(p, s, ang, now, force)
     end
     local y = math_floor(ang * 0.5 + 0.5) * 2
     if s ~= nil and s.aForce ~= true then
-        pcall(plist_set, p, K_FORCE, true)
-        s.aForce = true
+        if Resolver.writePlist(p, K_FORCE, true) then s.aForce = true end
     end
     if s == nil or s.aYaw ~= y or force == true then
-        pcall(plist_set, p, K_YAW, y)
-        if s ~= nil then s.aYaw = y end
-        R.reassert = (R.reassert or 0) + 1
+        if Resolver.writePlist(p, K_YAW, y) then
+            if s ~= nil then s.aYaw = y end
+            R.reassert = (R.reassert or 0) + 1
+        end
     end
-    pcall(plist_set, p, K_OFF, 0)
-    if s ~= nil then s.aOff = true end
+    if Resolver.writePlist(p, K_OFF, 0) and s ~= nil then s.aOff = true end
     if API3.getprop ~= nil and s ~= nil and type(s.aYaw) == "number" then
         local ok, v = pcall(API3.getprop, p, "resolved_yaw")
         if ok and type(v) == "number" then
@@ -4981,81 +4532,62 @@ function Resolver.verify(p, s, ang, now, force)
     end
 end
 
+function Resolver.restoreEngine()
+    local R, saved = Resolver, Resolver.engSaved
+    if saved == nil then return end
+    local specs = {
+        { "is_resolver_enabled", "set_resolver_enabled", "enabled", true },
+        { "get_resolver_mode", "set_resolver_mode", "mode", "Adaptive" },
+        { "get_resolver_miss_limit", "set_resolver_miss_limit", "limit", 2 },
+        { "get_resolver_baim_after_misses", "set_resolver_baim_after_misses", "baim", 0 },
+    }
+    for i = 1, #specs do
+        local spec = specs[i]
+        if saved[spec[3]] ~= nil and has(rage, spec[1]) and has(rage, spec[2]) then
+            local ok, current = pcall(rage[spec[1]])
+            if ok and current == spec[4] then pcall(rage[spec[2]], saved[spec[3]]) end
+        end
+    end
+    R.engSaved, R.engOn, R.engMode, R.engLim, R.engBaim = nil, nil, nil, nil, nil
+end
 function Resolver.syncEngine(on)
     local R = Resolver
     local wantOn = on == true and cfg.res == true
-    if R.engOn == nil or R.engOn ~= wantOn then
-        R.engOn = wantOn
-        if has(rage, "set_resolver_enabled") then pcall(rage.set_resolver_enabled, wantOn) end
-    end
-    if not wantOn then
-        if R.engBoxes ~= nil and has(rage, "override_hitboxes") then
-            R.engBoxes = nil
-            pcall(rage.override_hitboxes, { "head", "chest", "pelvis", "arms", "legs" })
-            pcall(rage.override_hitbox_priority, { "chest", "head", "pelvis" })
-        end
-        if R.engHead == true then
-            R.engHead = false
-            if has(rage, "override_hitbox_priority") then
-                pcall(rage.override_hitbox_priority, { "chest", "head", "pelvis" })
+    if not wantOn then Resolver.restoreEngine() return end
+    if R.engSaved == nil then
+        local saved = {}
+        for _, item in ipairs({
+            { "is_resolver_enabled", "enabled" }, { "get_resolver_mode", "mode" },
+            { "get_resolver_miss_limit", "limit" }, { "get_resolver_baim_after_misses", "baim" },
+        }) do
+            if has(rage, item[1]) then
+                local ok, value = pcall(rage[item[1]])
+                if ok then saved[item[2]] = value end
             end
         end
-        return
+        R.engSaved = saved
+    end
+    if R.engOn ~= true and has(rage, "set_resolver_enabled") then
+        if pcall(rage.set_resolver_enabled, true) then R.engOn = true end
     end
     if has(rage, "is_resolver_enabled") and (R.engWatchAt or 0) <= clock() then
         R.engWatchAt = clock() + 0.5
-        local okE, on2 = pcall(rage.is_resolver_enabled)
-        if okE and on2 ~= true then
-            pcall(rage.set_resolver_enabled, true)
-            R.engTakeovers = (R.engTakeovers or 0) + 1
-            Contention.takeovers = Contention.takeovers + 1
-        end
-    end
-    local wantMode = "Adaptive"
-    if R.engMode ~= wantMode then
-        R.engMode = wantMode
-        if has(rage, "set_resolver_mode") then pcall(rage.set_resolver_mode, wantMode) end
-    end
-    local wantLim = 2
-    if R.engLim ~= wantLim then
-        R.engLim = wantLim
-        if has(rage, "set_resolver_miss_limit") then pcall(rage.set_resolver_miss_limit, wantLim) end
-    end
-    local wantBaim = 0
-    if R.engBaim ~= wantBaim then
-        R.engBaim = wantBaim
-        if has(rage, "set_resolver_baim_after_misses") then pcall(rage.set_resolver_baim_after_misses, wantBaim) end
-    end
-    if has(rage, "override_hitbox_priority") and R.engHead ~= true then
-        R.engHead = true
-        R.engBoxes = nil
-    end
-    local wantBox = 1
-    if R.engBoxes ~= wantBox or clock() >= (R.engBoxAt or 0) then
-        R.engBoxes = wantBox
-        R.engBoxAt = clock() + 0.5
-        if wantBox == 1 then
-            pcall(rage.override_hitboxes, { "head" })
-            pcall(rage.override_hitbox_priority, { "head" })
-        elseif wantBox == 2 then
-            pcall(rage.override_hitboxes, { "head", "chest" })
-            pcall(rage.override_hitbox_priority, { "head", "chest" })
-        else
-            pcall(rage.override_hitboxes, { "head", "chest", "pelvis" })
-            pcall(rage.override_hitbox_priority, { "head", "chest", "pelvis" })
-        end
-        if has(rage, "set_hitbox_config") then
-            if wantBox >= 2 then
-                pcall(rage.set_hitbox_config, "chest", { min_damage = 45, hitchance = 60, multipoint = true })
-            end
-            if wantBox >= 3 then
-                pcall(rage.set_hitbox_config, "pelvis", { min_damage = 60, hitchance = 70, multipoint = false })
+        local ok, enabled = pcall(rage.is_resolver_enabled)
+        if ok and enabled ~= true and has(rage, "set_resolver_enabled") then
+            if pcall(rage.set_resolver_enabled, true) then
+                R.engTakeovers = (R.engTakeovers or 0) + 1
+                if Contention ~= nil then Contention.takeovers = Contention.takeovers + 1 end
             end
         end
-        if has(rage, "override_hitbox_min_damage") then
-            pcall(rage.override_hitbox_min_damage, "chest", wantBox >= 2 and 45 or 100)
-            pcall(rage.override_hitbox_min_damage, "pelvis", wantBox >= 3 and 60 or 100)
-        end
+    end
+    if R.engMode ~= "Adaptive" and has(rage, "set_resolver_mode") then
+        if pcall(rage.set_resolver_mode, "Adaptive") then R.engMode = "Adaptive" end
+    end
+    if R.engLim ~= 2 and has(rage, "set_resolver_miss_limit") then
+        if pcall(rage.set_resolver_miss_limit, 2) then R.engLim = 2 end
+    end
+    if R.engBaim ~= 0 and has(rage, "set_resolver_baim_after_misses") then
+        if pcall(rage.set_resolver_baim_after_misses, 0) then R.engBaim = 0 end
     end
 end
 
@@ -5278,6 +4810,76 @@ function Resolver.releaseAll()
     for _, s in pairs(R.states) do release(s) end
 end
 
+-- The game applies rage hitboxes globally, not per enemy. Stay head-only
+-- unless exactly one known living enemy exists and an individual body part
+-- is predicted lethal. This is conservative, but cannot guarantee server damage.
+Resolver.boxPolicy = { owned = false, saved = nil, last = nil }
+function Resolver.sameBoxes(a, b)
+    if type(a) ~= "table" or type(b) ~= "table" or #a ~= #b then return false end
+    local seen = {}
+    for i = 1, #a do seen[a[i]] = (seen[a[i]] or 0) + 1 end
+    for i = 1, #b do
+        local n = seen[b[i]] or 0
+        if n < 1 then return false end
+        seen[b[i]] = n - 1
+    end
+    return true
+end
+function Resolver.releaseBoxes()
+    local B = Resolver.boxPolicy
+    if not B.owned then return end
+    if has(rage, "get_hitboxes") and has(rage, "override_hitboxes") then
+        local ok, current = pcall(rage.get_hitboxes)
+        if ok and Resolver.sameBoxes(current, B.last) then
+            pcall(rage.override_hitboxes, B.saved)
+        end
+    end
+    B.owned, B.saved, B.last = false, nil, nil
+end
+function Resolver.updateBoxes(enabled)
+    local B = Resolver.boxPolicy
+    if not enabled then Resolver.releaseBoxes() return end
+    if not (has(rage, "get_hitboxes") and has(rage, "override_hitboxes")) then return end
+    local okCurrent, current = pcall(rage.get_hitboxes)
+    if not okCurrent then return end
+    if not B.owned then
+        B.saved = current
+        B.owned = true
+    end
+    local wanted = { "Head" }
+    local okEnemies, enemies = pcall(get_enemies)
+    local only, hp, valid = nil, nil, okEnemies and type(enemies) == "table"
+    if valid then
+        for i = 1, #enemies do
+            local okI, info = pcall(get_info, enemies[i])
+            if not okI or type(info) ~= "table" or type(info.health) ~= "number" then
+                valid = false
+                break
+            end
+            if info.is_alive ~= false and info.health > 0 then
+                if only ~= nil then valid = false break end
+                only, hp = enemies[i], info.health
+            end
+        end
+    end
+    if valid and only ~= nil and has(rage, "get_damage") and has(client, "eye_position") then
+        local okEye, eye = pcall(client.eye_position)
+        if okEye and isVec(eye) then
+            for _, part in ipairs({ { "chest", "UpperTorso" }, { "pelvis", "LowerTorso" } }) do
+                local okD, damage = pcall(rage.get_damage, eye, only, part[1])
+                if okD and type(damage) == "number" and damage == damage and damage >= hp + 1 then
+                    wanted[#wanted + 1] = part[2]
+                end
+            end
+        end
+    end
+    if not Resolver.sameBoxes(current, wanted) then
+        local ok = pcall(rage.override_hitboxes, wanted)
+        if not ok then return end
+    end
+    B.last = wanted
+end
+
 function Resolver.result(rec, hit, head, resolverMiss, now)
     local R = Resolver
     local s = rec.s
@@ -5319,17 +4921,24 @@ function Resolver.result(rec, hit, head, resolverMiss, now)
             R.hits = R.hits + 1
             Resolver.nHits = Resolver.nHits + 1
             local cleanOff = wrap180(usedOff - (rec.lead or 0))
-            if s.hitOff ~= nil and math_abs(wrap180(cleanOff - s.hitOff)) <= 12 and s.hitBucket == bucket then
+            if s.hitOff ~= nil and math_abs(wrap180(cleanOff - s.hitOff)) <= 12 and s.hitBucket == bucket
+                and (cfg.fast_res ~= true or (not s.jitter and not s.defActive and not s.flick
+                    and now - (s.fastHitAt or -1000) <= 1.5)) then
                 s.directOff = cleanOff
                 s.directKey = bucket
                 s.directUntil = now + 6
+                s.fastDirect = false
             end
             s.hitOff = cleanOff
             s.hitBucket = bucket
-            if cfg.fast_res == true and not s.jitter then
+            if cfg.fast_res == true then s.fastHitAt = now end
+            if cfg.fast_res == true and not s.jitter and not s.defActive and not s.flick
+                and not s.fastDirect and (s.directUntil == nil or now >= s.directUntil) then
+                -- Single-hit fast lock is intentionally short and provisional.
                 s.directOff = cleanOff
                 s.directKey = bucket
-                s.directUntil = now + 6
+                s.directUntil = now + 1.25
+                s.fastDirect = true
             end
             s.misses = 0
             s.streak = 0
@@ -5344,6 +4953,7 @@ function Resolver.result(rec, hit, head, resolverMiss, now)
         s.directOff = nil
         s.directUntil = nil
         s.hitOff = nil
+        s.fastDirect = false
     end
     R.misses = R.misses + 1
     s.misses = s.misses + 1
@@ -5397,6 +5007,7 @@ function Resolver.resetMemory()
         s.directUntil = nil
         s.hitOff = nil
         s.hitHyp = nil
+        s.fastDirect = false
     end
     R.hits = 0
     R.misses = 0
@@ -5486,12 +5097,26 @@ for i = 1, 32 do
 end
 
 function Shots.fire(id, s, name, hitbox, point, now)
+    if id == 0 or id == "0" then id = nil end
     local S = Shots
     local c = S.cursor % S.size + 1
     S.cursor = c
     local rec = S.pool[c]
     if rec.id ~= nil and S.byId[rec.id] == rec then S.byId[rec.id] = nil end
+    -- The game reports the last shot ID per target, not necessarily the
+    -- shot that produced this result. Do not train on overlapping shots.
+    local ambiguous = false
+    if s ~= nil then
+        for i = 1, S.size do
+            local pending = S.pool[i]
+            if pending ~= rec and pending.used and pending.s == s and now - pending.t <= 5 then
+                pending.ambiguous = true
+                ambiguous = true
+            end
+        end
+    end
     rec.used = true
+    rec.ambiguous = ambiguous
     rec.id = id
     rec.t = now
     rec.s = s
@@ -5542,6 +5167,7 @@ function Shots.fire(id, s, name, hitbox, point, now)
 end
 
 function Shots.take(id, s, now)
+    if id == 0 or id == "0" then id = nil end
     local S = Shots
     local rec = nil
     if id ~= nil then rec = S.byId[id] end
@@ -5557,6 +5183,7 @@ function Shots.take(id, s, now)
         rec = oldest
     end
     if rec == nil or not rec.used then return nil end
+    if s ~= nil and rec.s ~= nil and rec.s ~= s then return nil end
     rec.used = false
     if rec.id ~= nil and S.byId[rec.id] == rec then S.byId[rec.id] = nil end
     if now - rec.t > 5 then return nil end
@@ -5580,6 +5207,7 @@ readEvent = function(a, b, c, d)
     Config.EV.reason = nil
     Config.EV.hp = nil
     Config.EV.point = nil
+    Config.EV.resolved_yaw = nil
     if type(a) == "table" then
         local target, id, hitbox, reason = get(a, "target"), get(a, "id"), get(a, "hitbox"), get(a, "reason")
         if target ~= nil or id ~= nil or hitbox ~= nil or reason ~= nil then
@@ -5589,6 +5217,7 @@ readEvent = function(a, b, c, d)
             Config.EV.damage = get(a, "damage")
             Config.EV.hp = get(a, "health_remaining")
             Config.EV.point = get(a, "point")
+            Config.EV.resolved_yaw = get(a, "resolved_yaw")
             if type(id) == "string" then id = tonumber(id) or id end
             if type(id) == "number" or type(id) == "string" then Config.EV.id = id end
             return
@@ -5840,11 +5469,11 @@ function Rage.tick(now, tickN)
     end
 
     R.peek = cfg.peek == true and BindFallback.read("peek_key") and hasTarget()
-    if cfg.ai_peek == true and Rage.aiPeekTick ~= nil then
+    if Rage.aiPeekTick ~= nil then
         local okPk, errPk = pcall(Rage.aiPeekTick)
         if not okPk then
             Rage.aiPeekErr = tostring(errPk)
-            if Rage.aiPeekState ~= nil then Rage.aiPeekState.phase = "idle" end
+            if Rage.aiPeekStop ~= nil then pcall(Rage.aiPeekStop) end
         end
     end
 
@@ -5896,7 +5525,8 @@ function Rage.tick(now, tickN)
 
     if R.canFB then
         local want = BindFallback.read("fbaim")
-        if cfg.res then want = false end
+        -- A global force-body bind conflicts with the resolver's head-first policy.
+        if cfg.res == true then want = false end
         if want ~= R.fb then
             if pcall(rage.override_force_baim, want) then R.fb = want else R.canFB = false end
         end
@@ -6120,6 +5750,9 @@ end
 Contention.want = { limL = nil, limR = nil, off = nil, pitch = nil, inv = nil, body = nil }
 
 local function setLimits(l, r)
+    -- This build of the engine clamps body yaw limits to 84 degrees.
+    if type(l) == "number" then l = clamp(l, 0, 84) end
+    if type(r) == "number" then r = clamp(r, 0, 84) end
     local C = AAC
     local W = Contention.want
     if W ~= nil then W.limL, W.limR = l, r end
@@ -6197,13 +5830,19 @@ end
 
 local function setPitch(p)
     local C = AAC
+    local expected, sent = nil, p
     if type(p) == "number" then
-        local W = Contention.want
-        if W ~= nil then W.pitch = p end
-    end
+        expected = clamp(p, -70, 70)
+        -- The engine interprets numbers <= 1.6 as radians, not degrees.
+        sent = math_abs(expected) <= 1.6 and math.rad(expected) or expected
+    elseif p == "Up" then expected = 89
+    elseif p == "Down" then expected = -89
+    elseif p == "Zero" then expected = 0 end
+    local W = Contention.want
+    if W ~= nil then W.pitch = expected end
     if C.pitch ~= p then
+        aa.override_pitch(sent)
         C.pitch = p
-        aa.override_pitch(p)
     end
 end
 
@@ -6218,10 +5857,13 @@ function aaReset()
     if has(aa, "reset") then pcall(aa.reset) end
     if Contention.clearWant ~= nil then Contention.clearWant() end
     aaInvalidate()
+    AA.poisonSide, AA.posOwned, AA.statueDesyncSide = nil, false, nil
+    AA.stillAt, AA.statue = nil, false
 end
 
 function AA.release()
     local A = AA
+    if AA.clearAirLag ~= nil then AA.clearAirLag() end
     if A.owned or A.lagOwned then
         A.owned = false
         A.lagOwned = false
@@ -6363,6 +6005,17 @@ local function setLag(A, lag, var)
     A.lagOwned = true
 end
 
+function AA.clearAirLag()
+    local A = AA
+    if not A.airLagOwned then return end
+    if has(aa, "override_fake_lag") then pcall(aa.override_fake_lag, nil) end
+    if has(aa, "override_fake_lag_limit") then pcall(aa.override_fake_lag_limit, nil) end
+    AAC.flOn, AAC.flLim = nil, nil
+    A.airLagOwned = false
+    A.airLagOn = false
+    A.lagReemit = true
+end
+
 local function localDefensive()
     if has(aa, "get_info") then
         local ok, info = pcall(aa.get_info)
@@ -6395,17 +6048,85 @@ local function localViewYaw()
     return nil
 end
 
+-- Select the profile first, then resolve dynamic pitch modes for every tick.
+function AA.pitchValue(mode, tickN)
+    if mode == "Jitter" then return tickN % 2 == 0 and 70 or -70 end
+    if mode == "Random" then return math_random(-70, 70) end
+    if mode == "Sweep" then return -70 + (tickN * 6) % 141 end
+    if mode == "Up" or mode == "Down" or mode == "Zero" then return mode end
+    return "Down"
+end
+
+-- Auto is a bounded heuristic, not a trained model. It uses only public API.
+function AA.autoSide(now)
+    local A = AA
+    if A.autoSideValue == nil then A.autoSideValue = A.side == true end
+    local hp = State.hp
+    if type(hp) == "number" and hp > 0 then
+        if A.autoHP ~= nil and hp < A.autoHP - 0.5 then
+            A.autoSideValue = not A.autoSideValue
+            A.autoHoldUntil = now + 0.32
+        end
+        A.autoHP = hp
+    end
+    if A.shotFlip and now >= (A.autoHoldUntil or 0) and A.autoCover == nil then
+        A.autoSideValue = not A.autoSideValue
+        A.autoHoldUntil = now + 0.24
+    end
+    if now >= (A.autoCoverAt or 0) then
+        A.autoCoverAt = now + 0.05
+        A.autoCover = nil
+        local target = Resolver.target and Resolver.target.player or nil
+        if target == nil and has(rage, "get_target") then
+            local ok, current = pcall(rage.get_target)
+            if ok and type(current) == "table" then target = current.player end
+        end
+        if target ~= nil and get_hitbox ~= nil and traceLib ~= nil then
+            local ok, enemy = pcall(get_hitbox, target, "head")
+            local hx, hy, hz = Me.head(now)
+            if ok and isVec(enemy) and hx ~= nil then
+                local dx, dz = hx - enemy.X, hz - enemy.Z
+                local length = math_sqrt(dx * dx + dz * dz)
+                if length > 1 then
+                    local rx, rz = -dz / length * 1.4, dx / length * 1.4
+                    local okL, left = pcall(traceLib.line, enemy, Vector3.new(hx - rx, hy, hz - rz))
+                    local okR, right = pcall(traceLib.line, enemy, Vector3.new(hx + rx, hy, hz + rz))
+                    if okL and okR and type(left) == "number" and type(right) == "number"
+                        and math_abs(left - right) >= 0.08 then
+                        A.autoCover = left < right
+                    end
+                end
+            end
+        end
+    end
+    if A.autoCover ~= nil and now >= (A.autoHoldUntil or 0) then
+        A.autoSideValue = A.autoCover
+    end
+    return A.autoSideValue
+end
+
 function aaTickBody(now, tickN)
     local A = AA
     if Contention ~= nil then Contention.bodyRuns = (Contention.bodyRuns or 0) + 1 end
-    local expOn = cfg.aa_statue == true or cfg.exp_latch == true or cfg.exp_pos == true
+    local expOn = cfg.aa_statue == true or cfg.exp_pos == true
         or cfg.exp_pitch == true or cfg.exp_land == true or cfg.airlag == true
         or cfg.def_breaker == true or cfg.exp_flick == true or cfg.exp_step == true
         or cfg.exp_apex == true or cfg.exp_poison == true
-        or cfg.autoinv == true or cfg.exp_hideshots == true or cfg.exp_defburst == true
+        or cfg.autoinv == true or cfg.exp_defburst == true
         or cfg.exp_dodge == true or cfg.exp_blink == true or cfg.exp_freestand == true
     local on = (cfg.aa == true or expOn) and A.ok
     local lagOn = cfg.fl == true and A.canLag
+    local statueActive = cfg.aa_statue == true and localMoveState() == 1
+    if cfg.exp_poison ~= true and cfg.exp_pos ~= true and not statueActive
+        and (A.poisonSide ~= nil or A.posOwned == true or A.statueDesyncSide ~= nil) then
+        if has(aa, "override_desync") then pcall(aa.override_desync, nil, nil) end
+        A.poisonSide, A.posOwned, A.statueDesyncSide = nil, false, nil
+    end
+    if cfg.exp_poison ~= true then A.poisonSide = nil end
+    if cfg.exp_pos ~= true then A.posOwned = false end
+    if cfg.airlag ~= true or State.grounded ~= false then
+        AA.clearAirLag()
+    end
 
     if (A.owned and not on) or (A.lagOwned and not lagOn) then
         A.owned = false
@@ -6427,9 +6148,17 @@ function aaTickBody(now, tickN)
 
     local lag = 0
     if lagOwn then A.lagReemit = nil end
-    if lagOwn then
+    if lagOn then
         local var
-        lag, var = lagValue(A, choking)
+        if cfg.fl_mode == "Random" and not lagOwn and A.flRandom ~= nil
+            and tickN - (A.flRandomAt or 0) < 4 and tickN >= (A.flRandomAt or 0) then
+            lag, var = A.flRandom, A.flRandomVar
+        else
+            lag, var = lagValue(A, choking)
+            if cfg.fl_mode == "Random" then
+                A.flRandom, A.flRandomVar, A.flRandomAt = lag, var, tickN
+            end
+        end
         if cfg.fl_cut and lag > 2 and target then lag = 2 end
         setLag(A, lag, var)
     end
@@ -6443,6 +6172,7 @@ function aaTickBody(now, tickN)
             if okC and type(v) == "number" then charge = v end
         end
         if charge >= 12 and has(rage, "shift_ticks") then
+            AA.clearAirLag()
             if tickN - (A.airLagShiftAt or -100) >= 4 then
                 A.airLagShiftAt = tickN
                 local okS, did = pcall(rage.shift_ticks, math_min(14, math_floor(charge)), false)
@@ -6457,6 +6187,7 @@ function aaTickBody(now, tickN)
             if A.canLag then
                 if has(aa, "override_fake_lag") then pcall(aa.override_fake_lag, true) end
                 if has(aa, "override_fake_lag_limit") then pcall(aa.override_fake_lag_limit, 14) end
+                A.airLagOwned = true
             end
             A.airLagOn = true
         end
@@ -6506,17 +6237,7 @@ function aaTickBody(now, tickN)
         A.stats.pitchLock = (A.stats.pitchLock or 0) + 1
     end
     local tgt = Resolver.target
-    if cfg.exp_pitch and tgt ~= nil and tgt.player ~= nil then
-        local t = tgt.player
-        if A.pfTgt ~= t or A.pfAt == nil or now - A.pfAt > 0.25 then
-            A.pfTgt = t
-            A.pfAt = now
-            if API3.setpp ~= nil then pcall(API3.setpp, t, v) end
-            if plist_set ~= nil then pcall(plist_set, t, "Force pitch", true) end
-            if plist_set ~= nil then pcall(plist_set, t, "Force pitch value", v) end
-            A.stats.pitchForce = (A.stats.pitchForce or 0) + 1
-        end
-    end
+    -- Pitch lock controls our own AA only. Enemy pitch belongs to Resolver.
     if cfg.exp_dodge == true then
         local hp = State.hp
         if A.dodgeHp ~= nil and type(hp) == "number" and hp < A.dodgeHp - 0.5
@@ -6551,23 +6272,6 @@ function aaTickBody(now, tickN)
             A.stats.blink = (A.stats.blink or 0) + 1
         end
         A.blinkWas = heldB
-    end
-
-    if cfg.exp_latch and A.defLatch == nil then
-        local side = A.side
-        A.defLatch = tickN + 2
-        setLimits(84, 84)
-        setInverter(side)
-        setOffset(wrap180(side and 84 or -84))
-        setPitch(89)
-        setBodyYaw(true)
-        A.stats.latches = (A.stats.latches or 0) + 1
-    elseif A.defLatch ~= nil and tickN >= A.defLatch then
-        A.defLatch = nil
-    end
-    if A.defLatch ~= nil then
-        A.pkt = A.pkt + 1
-        return
     end
 
     local raw = localMoveState()
@@ -6645,17 +6349,9 @@ function aaTickBody(now, tickN)
         A.stats.brk = (A.stats.brk or 0) + 1
     end
 
-    local pitch = cfg.aa_pitch
-    if pitch == "Jitter" then
-        pitch = tickN % 2 == 0 and 89 or -89
-    elseif pitch == "Random" then
-        pitch = math_random(-89, 89)
-    elseif pitch == "Sweep" then
-        pitch = -89 + (tickN * 6) % 179
-        if pitch > 89 then pitch = 89 end
-    end
+    local pitchMode = defActive and cfg[defPfx .. "pitch"] or cfg.aa_pitch
+    local pitch = AA.pitchValue(pitchMode, tickN)
 
-    if defActive then pitch = cfg[defPfx .. "pitch"] end
     if cfg.exp_flick == true and State.grounded ~= false
         and (State.speed or 0) > 0.3 and (State.speed or 0) < 10 then
         jv = A.side and 90 or -90
@@ -6766,10 +6462,11 @@ function aaTickBody(now, tickN)
     if cfg.exp_freestand == true and traceLib ~= nil then
         if tickN >= (A.fsAt or 0) then
             A.fsAt = tickN + 16
+            -- Test exposure from the current enemy, not from our own eye.
             local eye = nil
-            if has(client, "eye_position") then
-                local okE, ep = pcall(client.eye_position)
-                if okE and ep ~= nil and isVec(ep) then eye = ep end
+            if tgt ~= nil and tgt.player ~= nil and get_hitbox ~= nil then
+                local okE, ep = pcall(get_hitbox, tgt.player, "head")
+                if okE and isVec(ep) then eye = ep end
             end
             local hx, hy, hz = Me.head(now)
             if eye ~= nil and hx ~= nil then
@@ -6781,17 +6478,28 @@ function aaTickBody(now, tickN)
                     local okR, fR = pcall(traceLib.line, eye, Vector3.new(hx + rx, hy, hz + rz))
                     if okL and okR and type(fL) == "number" and type(fR) == "number" then
                         A.fsInv = fL < fR
+                    else
+                        A.fsInv = nil
                     end
+                else
+                    A.fsInv = nil
                 end
+            else
+                A.fsInv = nil
             end
         end
         if A.fsInv ~= nil then inv = A.fsInv end
+    else
+        A.fsInv = nil
+        A.fsAt = nil
     end
 
     if cfg.autoinv == true then
         if A.invState == nil then A.invState = A.side end
         local mode = cfg.autoinv_mode
-        if mode == "Timed" then
+        if mode == "Auto" then
+            A.invState = AA.autoSide(now)
+        elseif mode == "Timed" then
             local ms = cfg.autoinv_ms
             if type(ms) ~= "number" then ms = 150 end
             if now - (A.invAt or 0) >= ms / 1000 then
@@ -6810,11 +6518,6 @@ function aaTickBody(now, tickN)
         inv = A.invState
     end
     A.shotFlip = false
-
-    if cfg.exp_hideshots == true and A.hideShotAt ~= nil and now - A.hideShotAt < 0.06 then
-        inv = not inv
-        pitch = (tickN % 2 == 0) and 89 or -89
-    end
 
     local statue = cfg.aa_statue == true and localMoveState() == 1
     if statue then
@@ -6840,23 +6543,21 @@ function aaTickBody(now, tickN)
     end
     A.statue = statue
 
-    local pose = cfg.aa_pose == true
-    if pose then
+    -- The game's set_manual does not enable manual mode, so compose pose
+    -- directly with the builder yaw. Explicit manual binds take priority.
+    if cfg.aa_pose == true and manual == 0 then
         local side = cfg.aa_pose_side
-        if side ~= "Back" then side = cfg.aa_swap and "Left" or "Right" end
-        if has(aa, "set_manual") then
-            if A.poseWant ~= side then
-                A.poseWant = side
-                if not pcall(aa.set_manual, side) then A.canManual = false end
-            end
+        if side == "Adaptive" then
+            local adaptiveInv = A.fsInv
+            if adaptiveInv == nil then adaptiveInv = inv end
+            side = adaptiveInv and "Right" or "Left"
         end
-        if cfg.aa_pose_side == "Back" and has(aa, "override_yaw_offset") then
-            pcall(aa.override_yaw_offset, 180, false)
-        end
-    elseif A.poseWant ~= nil then
-        A.poseWant = nil
-        if has(aa, "set_manual") then pcall(aa.set_manual, nil) end
-        if has(aa, "override_yaw_offset") then pcall(aa.override_yaw_offset, 0, false) end
+        A.poseEffective = side
+        if side == "Left" then jv = -90
+        elseif side == "Right" then jv = 90
+        elseif side == "Back" then jv = 0 end
+    else
+        A.poseEffective = nil
     end
 
     setBodyYaw(true)
@@ -6865,7 +6566,13 @@ function aaTickBody(now, tickN)
     setLimits(limL, limR)
     setInverter(inv)
     setOffset(wrap180(jv))
-    if cfg.exp_pitch ~= true then setPitch(pitch) end
+    -- Air profile wins over optional pitch effects while airborne.
+    local airPitch = cfg.aa_def == true and State.grounded == false
+    if airPitch then
+        setPitch(AA.pitchValue(cfg.aa_air_pitch, tickN))
+    elseif cfg.exp_pitch ~= true then
+        setPitch(pitch)
+    end
 
     if cfg.exp_poison == true then
         local flip = math_floor(tickN / 2) % 2 == 0
@@ -6876,7 +6583,7 @@ function aaTickBody(now, tickN)
         setLimits(84, 84)
         setInverter(flip)
         setOffset(flip and 84 or -84)
-        setPitch(cfg.exp_poison_pitch == "Down" and -89 or 89)
+        if not airPitch then setPitch(cfg.exp_poison_pitch == "Down" and -70 or 70) end
         setFakePitch(flip and 70 or -70)
         A.stats.poison = (A.stats.poison or 0) + 1
         A.pkt = A.pkt + 1
@@ -6890,6 +6597,7 @@ function aaTickBody(now, tickN)
         l, r = clamp(math_floor(l), 0, 86), clamp(math_floor(r), 0, 86)
         if has(aa, "override_desync") then
             pcall(aa.override_desync, l, -r)
+            A.posOwned = true
         else
             setLimits(l, r)
         end
@@ -6947,8 +6655,8 @@ function AA.tick(now, tickN)
     if Contention == nil or Contention.afterWrite == nil then return end
     if tickN % 8 ~= 0 then return end
     if not Contention.afterWrite() then return end
+    -- Reassert the computed state; never run the state machine twice in one tick.
     Contention.reassertAA()
-    aaTickBody(now, tickN)
     if Contention.afterWrite() then
         Contention.lostFrames = (Contention.lostFrames or 0) + 1
         Contention.hot = tickN + 128
@@ -7027,7 +6735,7 @@ local Watermark = {
 }
 local Indicators = {
     root = nil, on = false, next = 0, x = Anim.new(0), fillX = Anim.new(0),
-    lines = {}, text = {}, color = {}, shown = {}, palette = {},
+    lines = {}, text = {}, color = {}, shown = {}, palette = {}, transitions = {},
     scoped = false, inv = false,
 }
 local Arrows = { root = nil, on = false, bars = {}, state = { -1, -1 } }
@@ -7456,6 +7164,7 @@ function Indicators.build(gui)
         I.text[i] = ""
         I.color[i] = -1
         I.shown[i] = false
+        I.transitions[i] = { desired = nil, displayed = nil, color = 0, alpha = 0 }
     end
     I.root = root
     I.paint()
@@ -7477,26 +7186,42 @@ function Indicators.paint()
 end
 
 function Indicators.setLine(i, text, colorId)
+    local t = Indicators.transitions[i]
+    if t == nil then return end
+    t.desired = text
+    t.color = colorId or 0
+end
+
+function Indicators.stepLines(now)
     local I = Indicators
-    local line = I.lines[i]
-    if text == nil then
-        if I.shown[i] then
-            I.shown[i] = false
-            line.Visible = false
+    local dt = I.lastFrame and clamp(now - I.lastFrame, 0, 0.05) or 0
+    I.lastFrame = now
+    for i = 1, IND_LINES do
+        local t, line = I.transitions[i], I.lines[i]
+        if t ~= nil and line ~= nil then
+            if t.displayed ~= t.desired then
+                t.alpha = math_max(0, t.alpha - dt * 10)
+                if t.alpha <= 0 then
+                    t.displayed = t.desired
+                    if t.displayed ~= nil then line.Text = t.displayed end
+                end
+            elseif t.displayed ~= nil then
+                t.alpha = math_min(1, t.alpha + dt * 8)
+            else
+                t.alpha = 0
+            end
+            line.Visible = t.alpha > 0 or t.displayed ~= nil
+            if line.Visible then
+                -- Zoom/fade transition, keeping the list height stable.
+                line.TextTransparency = 1 - t.alpha
+                line.TextStrokeTransparency = 1 - 0.4 * t.alpha
+                line.TextSize = 8 + 2 * t.alpha
+                if I.color[i] ~= t.color then
+                    I.color[i] = t.color
+                    line.TextColor3 = I.palette[t.color] or C_TEXT
+                end
+            end
         end
-        return
-    end
-    if text ~= I.text[i] then
-        I.text[i] = text
-        line.Text = text
-    end
-    if colorId ~= I.color[i] then
-        I.color[i] = colorId
-        line.TextColor3 = I.palette[colorId]
-    end
-    if not I.shown[i] then
-        I.shown[i] = true
-        line.Visible = true
     end
 end
 
@@ -7510,7 +7235,8 @@ function Indicators.render(now)
         root.Visible = want
         I.next = 0
     end
-    if not want then return end
+    if not want then I.lastFrame = nil return end
+    I.stepLines(now)
 
     local x = I.x
     if x.dirty then
@@ -9533,21 +9259,31 @@ function Fx.render(now, dt)
     end
     Fx.hatDraw(now)
     local PK = Rage.aiPeekState
-    if PK ~= nil and PK.phase ~= nil and PK.phase ~= "idle" then
-        local colPk = PK.phase == "out" and Color3.fromRGB(255, 190, 90) or Color3.fromRGB(120, 255, 170)
-        if PK.origin ~= nil and PK.dest ~= nil then
-            glowRing(PK.dest.X, PK.dest.Y + 0.12, PK.dest.Z, 0.55, 0.28, 0.8, colPk, 1)
-            glowRing(PK.dest.X, PK.dest.Y + 0.12, PK.dest.Z, 0.95, 0.12, 0.4, colPk, 1)
+    if PK ~= nil and PK.phase ~= nil and PK.phase ~= "idle" and PK.origin ~= nil then
+        local origin = PK.origin
+        local home = Color3.fromRGB(110, 180, 255)
+        local colPk = PK.phase == "out" and Color3.fromRGB(255, 190, 90)
+            or Color3.fromRGB(120, 255, 170)
+        local pulse = 0.75 + 0.15 * math_sin(now * 4)
+        -- Blue marker always identifies the position where the key was pressed.
+        glowRing(origin.X, origin.Y + 0.12, origin.Z, 0.65, 0.12, pulse, home, 1)
+        thinRing(origin.X, origin.Y + 0.14, origin.Z, 1.02, 0.07, 0.62, home)
+        if line ~= nil then
+            seg(origin.X, origin.Y + 0.15, origin.Z,
+                origin.X, origin.Y + 1.15, origin.Z, 0.08, 0.85, home)
+        end
+        if PK.dest ~= nil then
+            local dest = PK.dest
+            glowRing(dest.X, dest.Y + 0.12, dest.Z, 0.55, 0.12, 0.8, colPk, 1)
+            thinRing(dest.X, dest.Y + 0.14, dest.Z, 0.85, 0.07, 0.5, colPk)
             if line ~= nil then
-                pcall(line, Vector3.new(PK.origin.X, PK.origin.Y + 0.12, PK.origin.Z),
-                    Vector3.new(PK.dest.X, PK.dest.Y + 0.12, PK.dest.Z), colPk, 0.45, 2)
+                seg(origin.X, origin.Y + 0.12, origin.Z,
+                    dest.X, dest.Y + 0.12, dest.Z, 0.07, 0.65, colPk)
                 if PK.hitPoint ~= nil and PK.destEyeY ~= nil then
-                    pcall(line, Vector3.new(PK.dest.X, PK.destEyeY, PK.dest.Z), PK.hitPoint, colPk, 0.35, 2)
-                    glowRing(PK.hitPoint.X, PK.hitPoint.Y, PK.hitPoint.Z, 0.22, 0.1, 0.6, colPk, 1)
+                    seg(dest.X, PK.destEyeY, dest.Z, PK.hitPoint.X, PK.hitPoint.Y,
+                        PK.hitPoint.Z, 0.04, 0.45, colPk)
                 end
             end
-        elseif PK.origin ~= nil then
-            glowRing(PK.origin.X, PK.origin.Y + 0.12, PK.origin.Z, 0.5, 0.2, 0.4, colPk, 1)
         end
     end
     if cfg.traj and API3.predict ~= nil then
@@ -9634,37 +9370,32 @@ local function runAction(act, now)
         announce("Config saved: " .. slot .. " (" .. tostring(n) .. " options"
             .. (Config.storage == "session" and ", session only: engine storage unavailable" or "") .. ")", 2, now)
     elseif act == "cloud_load" then
-        if not Cloud.enabled then
+        local u = Cloud.url(cfg.cloud_cfg)
+        if u == nil then
+            announce("Set a config URL first", 3, now)
+        elseif not Cloud.enabled then
             announce("HTTP is not available in this sandbox", 3, now)
         else
-            Cloud.load(false, function(ok, n)
-                if ok then
-                    announce("Cloud config loaded: " .. tostring(n) .. " options", 2, now)
-                else
-                    announce("Cloud load failed: " .. tostring(n), 4, now)
-                end
-            end)
+            local ok, n = Cloud.load(u)
+            if ok then
+                announce("Cloud config loaded: " .. tostring(n) .. " options", 2, now)
+            else
+                announce("Cloud load failed: " .. tostring(n), 4, now)
+            end
         end
     elseif act == "cloud_save" then
-        if not Cloud.enabled then
+        local u = Cloud.url(cfg.cloud_cfg)
+        if u == nil then
+            announce("Set a config URL first", 3, now)
+        elseif not Cloud.enabled then
             announce("HTTP is not available in this sandbox", 3, now)
         else
-            Cloud.save(true, function(ok, err)
-                if ok then
-                    announce("Config uploaded", 2, now)
-                else
-                    announce("Cloud save failed: " .. tostring(err), 4, now)
-                end
-            end)
-        end
-    elseif act == "cloud_ping" then
-        if not Cloud.enabled then
-            announce("HTTP is not available in this sandbox", 3, now)
-        else
-            Cloud.ping(function(ok, msg)
-                announce(ok and ("Cloud: " .. tostring(msg)) or ("Cloud ping failed: " .. tostring(msg)),
-                    ok and 2 or 4, now)
-            end)
+            local ok, err = Cloud.save(u)
+            if ok then
+                announce("Config uploaded", 2, now)
+            else
+                announce("Cloud save failed: " .. tostring(err), 4, now)
+            end
         end
     elseif act == "share_apply" then
         local ok, n = Cloud.useShareCode(cfg.share_in)
@@ -9754,6 +9485,11 @@ local function fireBody(a, b, c, d)
     if s == nil and Resolver.active then s = Resolver.target end
     if point ~= nil and not Me.isVec(point) then point = nil end
     local rec = Shots.fire(id, s, targetName(target, s, nil), hitbox, point, now)
+    local actualYaw = Config.EV.resolved_yaw
+    if rec ~= nil and type(actualYaw) == "number" and actualYaw == actualYaw
+        and actualYaw > -1e6 and actualYaw < 1e6 then
+        rec.ang = wrap180(actualYaw)
+    end
     Stats.shots = Stats.shots + 1
     Stats.dirty = true
 end
@@ -9770,22 +9506,19 @@ local function resultBody(hit, a, b, c, d)
     local head = isHead(hitbox)
 
     local resolverMiss, counted, spread = false, true, false
-    if not hit then
-        if reason == nil then
-            resolverMiss = true
-        else
-            local r = string_lower(tostring(reason))
-            resolverMiss = r == "resolver" or r == "?" or r == "unknown"
-            counted = r ~= "death"
-            spread = r == "spread"
-        end
+    if not hit and reason ~= nil then
+        local r = string_lower(tostring(reason))
+        -- Penablox can append diagnostics, e.g. "spread [hc: 50%]".
+        resolverMiss = r == "resolver" or string_sub(r, 1, 9) == "resolver "
+        spread = r == "spread" or string_sub(r, 1, 7) == "spread "
+        counted = not (r == "death" or string_sub(r, 1, 6) == "death ")
     end
     if spread then
         Resolver.spreadMiss = (Resolver.spreadMiss or 0) + 1
         Resolver.note("spread", tostring(targetName(target, s, rec)) .. " (weapon, angle untouched)")
     end
 
-    if rec ~= nil and rec.s ~= nil and cfg.res and Resolver.active then
+    if rec ~= nil and rec.s ~= nil and not rec.ambiguous and cfg.res and Resolver.active then
         Resolver.result(rec, hit, head, resolverMiss, now)
     end
 
@@ -9866,7 +9599,6 @@ end
 local function onFire(a, b, c, d)
     if State.dead then return end
     if Rage.aiPeekShot ~= nil then pcall(Rage.aiPeekShot) end
-    AA.hideShotAt = clock()
     AA.shotFlip = true
     AA.burstReq = true
     if cfg.exp_knifedt == true and has(rage, "shift_ticks") then
@@ -9945,16 +9677,21 @@ local function tickBody(now)
     if type(tickN) ~= "number" then tickN = S.tickN + 1 end
     S.tickN = tickN
 
-    if tickN % 8 == 0 then
+    local reactiveAA = cfg.autoinv == true and cfg.autoinv_mode == "Auto"
+    if tickN % (reactiveAA and 1 or 8) == 0 then
         S.stage = "local"
         updateLocal(now)
     end
-    if tickN % 12 == 0 and not Off.keys then
+    if tickN % 2 == 0 and not Off.keys then
         S.stage = "keys"
         Menu.pollKeys()
     end
     if not Off.motion then
-        if cfg.aa or cfg.fl or cfg.airhc or cfg.steps then
+        if cfg.aa or cfg.fl or cfg.airhc or cfg.steps or cfg.aa_statue
+            or cfg.exp_pos or cfg.exp_pitch or cfg.exp_land or cfg.airlag
+            or cfg.def_breaker or cfg.exp_flick or cfg.exp_step or cfg.exp_apex
+            or cfg.exp_poison or cfg.autoinv or cfg.exp_defburst
+            or cfg.exp_dodge or cfg.exp_blink or cfg.exp_freestand then
             S.stage = "motion"
             Rage.motion()
         elseif cfg.jump then
@@ -9966,6 +9703,7 @@ local function tickBody(now)
         S.stage = "rage"
         Rage.tick(now, tickN)
     end
+    pcall(Config.Backtrack.tick)
     pcall(Resolver.syncEngine, not Off.resolver)
     local resolverOn = not Off.resolver
     if resolverOn and (cfg.res or cfg.lethal or cfg.baimair or cfg.crouch or cfg.adapthc or cfg.thud) then
@@ -9975,6 +9713,8 @@ local function tickBody(now)
         S.stage = "resolver"
         Resolver.releaseAll()
     end
+    -- Apply after the resolver has refreshed enemy state and before AA.
+    pcall(Resolver.updateBoxes, cfg.res == true and not Off.resolver)
     if not Off.aa then
         S.stage = "aa"
         AA.tick(now, tickN)
@@ -9995,7 +9735,6 @@ local function onTick()
     if S.dead then return end
     local now = clock()
     pcall(Clantag.poll, now)
-    pcall(Cloud.tick, now)
     if S.tickBusy and now - S.tickStart < 1 then return end
     S.tickBusy = true
     S.tickStart = now
@@ -10010,6 +9749,7 @@ local function onTick()
             elseif stage == "aa" then
                 pcall(AA.release)
             elseif stage == "rage" then
+                if Rage.aiPeekStop ~= nil then pcall(Rage.aiPeekStop) end
                 pcall(Rage.release)
             end
             log(tostring(stage) .. " disabled after repeated errors", 245, 104, 120)
@@ -10144,7 +9884,11 @@ local function onShutdown()
     if State.dead then return end
     State.dead = true
     pcall(Resolver.releaseAll)
+    pcall(Resolver.releaseBoxes)
+    pcall(Resolver.restoreEngine)
+    pcall(Config.Backtrack.stop)
     pcall(AA.release)
+    if Rage.aiPeekStop ~= nil then pcall(Rage.aiPeekStop) end
     pcall(Rage.release)
     pcall(Sound.release)
     pcall(Screen.cleanup)
@@ -10152,7 +9896,6 @@ local function onShutdown()
     if HUD.gui ~= nil then pcall(function() HUD.gui:Destroy() end) end
     if r3d ~= nil and type(r3d.clear) == "function" then pcall(r3d.clear) end
     pcall(Menu.save)
-    if cfg.cloud_push then pcall(Cloud.save, false) end
     if Resolver.dirty then pcall(Resolver.saveStats) end
     pcall(Resolver.printStats)
 end
@@ -10170,6 +9913,7 @@ end)
 applySettings()
 Resolver.loadStats()
 Me.handle()
+pcall(autoCloud)
 if not Cloud.enabled then
     log("cloud configs off: no http member", 245, 196, 92)
 end
@@ -10226,6 +9970,4 @@ Menu.load()
 Menu.onChange = applySettings
 Menu.sync(clock())
 Menu.ready = true
-pcall(autoCloud)
-Menu.sync(clock())
 end
