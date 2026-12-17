@@ -1378,7 +1378,7 @@ Config.PF = {
     rage = { "res", "res_mode", "fast_res", "dorm", "dorm_hold", "lethal", "adapthc", "spread_guard",
         "nshc", "fbaim", "res_anim", "res_pitchdesync" },
     vis = { "wm", "ind", "kb", "stats", "thud", "island", "arrows", "logs", "kfx", "hfx", "jump", "steps", "xhair", "xhair_follow",
-        "hat", "hat_style", "hat_color", "hat_radius", "hat_height", "hat_op" },
+        "hat", "hat_style", "hat_color", "hat_radius", "hat_height", "hat_op", "grenade_trajectory", "grenade_he_radius", "grenade_fire_radius" },
 }
 
 Config.PRESETS = {
@@ -1547,17 +1547,18 @@ function Menu.build()
     end)
     toggle(sAA, "aa_brute", "Anti brute-force", false, "aa")
     toggle(sAA, "def_breaker", "Defensive breaker", false, "aa")
-    toggle(sAA, "aa_manual", "Manual yaw", false, "aa")
-    keybind(sAA, "aa_left", "Manual left", "Toggle", "aa_manual", aaOn)
-    keybind(sAA, "aa_right", "Manual right", "Toggle", "aa_manual", aaOn)
-    toggle(sAA, "aa_swap", "Swap manual sides", false, "aa_manual", aaOn)
-    toggle(sAA, "aa_pose", "Static fake pose", false, "aa")
-    combo(sAA, "aa_pose_side", "Fake pose side", { "Left", "Right", "Back", "Adaptive" }, "Right", "aa_pose")
-    toggle(sAA, "aa_fakepitch", "Fake pitch desync", false, "aa")
-    combo(sAA, "aa_fp_mode", "Fake pitch mode", { "Down", "Up", "Jitter", "Random", "Zero" }, "Down", "aa_fakepitch")
-    slider(sAA, "aa_fp_angle", "Fake pitch angle", -20, 20, 0, "deg", "aa_fakepitch")
-    toggle(sAA, "aa_lean", "Body lean", false, "aa")
-    slider(sAA, "aa_lean_val", "Lean amount", -100, 100, 60, "%", "aa_lean")
+    local sPose = tAA:new_section("Manual & pose", "Left")
+    toggle(sPose, "aa_manual", "Manual yaw", false, "aa")
+    keybind(sPose, "aa_left", "Manual left", "Toggle", "aa_manual", aaOn)
+    keybind(sPose, "aa_right", "Manual right", "Toggle", "aa_manual", aaOn)
+    toggle(sPose, "aa_swap", "Swap manual sides", false, "aa_manual", aaOn)
+    toggle(sPose, "aa_pose", "Static fake pose", false, "aa")
+    combo(sPose, "aa_pose_side", "Fake pose side", { "Left", "Right", "Back", "Adaptive" }, "Right", "aa_pose")
+    toggle(sPose, "aa_fakepitch", "Fake pitch desync", false, "aa")
+    combo(sPose, "aa_fp_mode", "Fake pitch mode", { "Down", "Up", "Jitter", "Random", "Zero" }, "Down", "aa_fakepitch")
+    slider(sPose, "aa_fp_angle", "Fake pitch angle", -20, 20, 0, "deg", "aa_fakepitch")
+    toggle(sPose, "aa_lean", "Body lean", false, "aa")
+    slider(sPose, "aa_lean_val", "Lean amount", -100, 100, 60, "%", "aa_lean")
 
     local sLag = tAA:new_section("Fake lag", "Right")
     toggle(sLag, "fl", "Fake lag", false)
@@ -1565,32 +1566,43 @@ function Menu.build()
     slider(sLag, "fl_limit", "Fake lag limit", 1, 14, 10, "t", "fl")
     toggle(sLag, "fl_cut", "Cut lag on target", true, "fl")
 
-    local sExp = tExp:new_section("Exploits", "Left")
-    toggle(sExp, "aa_statue", "Standing step trap", false)
-    toggle(sExp, "exp_pos", "Manual desync pose", false)
-    slider(sExp, "exp_pos_l", "Pose left", 0, 84, 84, "°", "exp_pos")
-    slider(sExp, "exp_pos_r", "Pose right", 0, 84, 84, "°", "exp_pos")
-    toggle(sExp, "exp_pitch", "Pitch lock", false)
-    choice(sExp, "exp_pitch_dir", "Pitch lock side", { "Down", "Up", "Zero" }, "Down", "exp_pitch")
-    toggle(sExp, "exp_land", "Landing fake", false)
-    toggle(sExp, "airlag", "Air lag TP exploit", false)
-    toggle(sExp, "exp_step", "Turn-step sync flip", false)
-    toggle(sExp, "exp_flick", "Fake flick", false)
-    combo(sExp, "exp_flick_mode", "Fake flick mode", { "Fast", "Slow" }, "Fast", "exp_flick")
-    toggle(sExp, "exp_apex", "Apex shift (air)", false)
-    toggle(sExp, "exp_poison", "Resolver poison", false)
-    choice(sExp, "exp_poison_pitch", "Poison pitch", { "Up", "Down" }, "Up", "exp_poison")
-    toggle(sExp, "autoinv", "Auto inverter", false)
-    choice(sExp, "autoinv_mode", "Auto inverter mode", { "Auto", "On damage", "On my shot", "Timed" }, "On damage", "autoinv")
-    slider(sExp, "autoinv_ms", "Auto inverter interval", 60, 500, 150, "ms", "autoinv", function() return cfg.autoinv_mode == "Timed" end)
-    toggle(sExp, "exp_defburst", "Defensive burst", false)
-    choice(sExp, "exp_defburst_trig", "Burst trigger", { "On shot", "Manual" }, "On shot", "exp_defburst")
-    keybind(sExp, "exp_defburst_key", "Defensive burst key", "Toggle", "exp_defburst")
-    toggle(sExp, "exp_dodge", "Dodge teleport", false)
-    toggle(sExp, "exp_blink", "Shift blink", false)
-    keybind(sExp, "exp_blink_key", "Shift blink key", "Toggle", "exp_blink")
-    toggle(sExp, "exp_freestand", "Freestanding desync", false)
-    toggle(sExp, "exp_knifedt", "Knife DT shift", false)
+    local sYawExp = tExp:new_section("Yaw & pose", "Left")
+    local sReactive = tExp:new_section("Side & reactions", "Left")
+    local sShift = tExp:new_section("Movement & shifts", "Right")
+    toggle(sYawExp, "aa_statue", "Standing step trap", false)
+    toggle(sYawExp, "exp_pos", "Manual desync pose", false)
+    slider(sYawExp, "exp_pos_l", "Pose left", 0, 84, 84, "°", "exp_pos")
+    slider(sYawExp, "exp_pos_r", "Pose right", 0, 84, 84, "°", "exp_pos")
+    toggle(sYawExp, "exp_pitch", "Pitch lock", false)
+    choice(sYawExp, "exp_pitch_dir", "Pitch lock side", { "Down", "Up", "Zero" }, "Down", "exp_pitch")
+    toggle(sReactive, "exp_land", "Landing fake", false)
+    toggle(sShift, "airlag", "Air lag TP exploit", false)
+    toggle(sReactive, "exp_step", "Turn-step sync flip", false)
+    toggle(sYawExp, "exp_flick", "Fake flick", false)
+    combo(sYawExp, "exp_flick_mode", "Fake flick mode", { "Fast", "Slow" }, "Fast", "exp_flick")
+    toggle(sYawExp, "real_flick", "Yaw flick (experimental)", false)
+    slider(sYawExp, "real_flick_interval", "Yaw flick delay", 1, 64, 4, "t", "real_flick")
+    slider(sYawExp, "real_flick_angle", "Yaw flick angle", -180, 180, 180, "deg", "real_flick")
+    if has(aa, "set_roll") and has(aa, "get_roll") then
+        toggle(sYawExp, "roll_exp", "Roll (experimental)", false)
+        slider(sYawExp, "roll_exp_angle", "Roll angle", -15, 15, 15, "deg", "roll_exp")
+    else
+        label(sYawExp, "roll_missing", "Roll API unavailable")
+    end
+    toggle(sShift, "exp_apex", "Apex shift (air)", false)
+    toggle(sYawExp, "exp_poison", "Resolver poison", false)
+    choice(sYawExp, "exp_poison_pitch", "Poison pitch", { "Up", "Down" }, "Up", "exp_poison")
+    toggle(sReactive, "autoinv", "Auto inverter", false)
+    choice(sReactive, "autoinv_mode", "Auto inverter mode", { "Auto", "On damage", "On my shot", "Timed" }, "On damage", "autoinv")
+    slider(sReactive, "autoinv_ms", "Auto inverter interval", 0, 500, 150, "ms", "autoinv", function() return cfg.autoinv_mode == "Timed" end)
+    toggle(sShift, "exp_defburst", "Defensive burst", false)
+    choice(sShift, "exp_defburst_trig", "Burst trigger", { "On shot", "Manual" }, "On shot", "exp_defburst")
+    keybind(sShift, "exp_defburst_key", "Defensive burst key", "Toggle", "exp_defburst")
+    toggle(sShift, "exp_dodge", "Dodge teleport", false)
+    toggle(sShift, "exp_blink", "Shift blink", false)
+    keybind(sShift, "exp_blink_key", "Shift blink key", "Toggle", "exp_blink")
+    toggle(sReactive, "exp_freestand", "Freestanding desync", false)
+    toggle(sShift, "exp_knifedt", "Knife DT shift", false)
 
 
     local sPeek = tExp:new_section("AI peek", "Right")
@@ -1619,21 +1631,21 @@ function Menu.build()
     toggle(sRes, "res", "Resolver", true)
     choice(sRes, "res_mode", "Resolver mode", { "Default", "Adaptive" }, "Default", "res")
     toggle(sRes, "fast_res", "Fast resolving", false, "res")
-    toggle(sRes, "dorm", "Dormant aimbot", false, "res")
-    slider(sRes, "dorm_hold", "Dormant hold", 1, 10, 4, "s", "dorm")
     toggle(sRes, "res_anim", "Read their animstate", true, "res")
-    toggle(sRes, "res_pitchdesync", "Pitch desync", true, "res")
+    toggle(sRes, "res_pitchdesync", "Pitch desync", false, "res")
     toggle(sRes, "res_log_miss", "Log resolver misses", false, "res")
     button(sRes, "res_reset", "Clear resolver memory", "res")
+    local sHistory = tRage:new_section("Target history", "Left")
+    toggle(sHistory, "dorm", "Dormant aimbot", false, "res")
+    slider(sHistory, "dorm_hold", "Dormant hold", 1, 10, 4, "s", "dorm")
     if Config.Backtrack.detect() then
-        toggle(sRes, "bt_native", "Use native Backtrack", false)
+        toggle(sHistory, "bt_native", "Native Backtrack", false)
     else
-        label(sRes, "bt_unavailable", "Native Backtrack unavailable")
+        label(sHistory, "bt_unavailable", "Native Backtrack unavailable")
     end
 
-    toggle(sRes, "lethal", "Lethal logic", false)
-
     local sAcc = tRage:new_section("Accuracy", "Right")
+    toggle(sAcc, "lethal", "Lethal logic", false)
     toggle(sAcc, "peek", "Peek damage / hitchance override", false)
     keybind(sAcc, "peek_key", "Peek override key", "Hold", "peek")
     slider(sAcc, "peek_dmg", "Peek minimum damage", 1, 100, 10, "hp", "peek")
@@ -1685,6 +1697,9 @@ function Menu.build()
     slider(sWorld, "hat_radius", "Hat radius", 8, 30, 15, "", "hat")
     slider(sWorld, "hat_height", "Hat height", 3, 18, 7, "", "hat")
     slider(sWorld, "hat_op", "Hat opacity", 10, 100, 55, "%", "hat")
+    toggle(sWorld, "grenade_trajectory", "Grenade trajectory", false)
+    slider(sWorld, "grenade_he_radius", "HE area radius (estimate)", 1, 60, 18, "st", "grenade_trajectory")
+    slider(sWorld, "grenade_fire_radius", "Molotov area radius (estimate)", 1, 40, 10, "st", "grenade_trajectory")
     toggle(sWorld, "traj", "Trajectory prediction", false)
     slider(sWorld, "traj_ticks", "Prediction ticks", 4, 32, 16, "t", "traj")
 
@@ -1871,6 +1886,11 @@ local function collectTargets(origin)
     local lookH, _, camPos = camVectors()
     local eyeRef = camPos or origin
     local predict = cfg.ai_peek_predict == true
+    local currentTarget = nil
+    if has(rage, "get_target") then
+        local okT, tgt = pcall(rage.get_target)
+        if okT then currentTarget = tgt end
+    end
     local horizon = 0
     if predict then
         local lat = 0.04
@@ -1905,11 +1925,9 @@ local function collectTargets(origin)
                             rayDist = perp
                             if along < 0 then rayDist = rayDist + 200 end
                         end
-                        if has(rage, "get_target") then
-                            local okT, tgt = pcall(rage.get_target)
-                            if okT and tgt ~= nil and (tgt == p or (type(tgt) == "table" and tgt.player == p)) then
-                                rayDist = rayDist - 120
-                            end
+                        if currentTarget ~= nil and (currentTarget == p
+                            or (type(currentTarget) == "table" and currentTarget.player == p)) then
+                            rayDist = rayDist - 120
                         end
                         local shift = Vector3.new(0, 0, 0)
                         if predict and horizon > 0 then
@@ -2388,7 +2406,7 @@ function Rage.aiPeekTick()
     local now = clock()
     local held = Bind.ai_peek_key == true
     if not held then PK.rearm = false end
-    if PK.phase == "idle" and PK.rearm then return end
+    if PK.phase == "idle" and (PK.rearm or not held) then return end
     local lp = entity and entity.get_local_player and entity.get_local_player()
     if lp == nil or get_hitbox == nil then
         if PK.phase ~= "idle" then toIdle() end
@@ -3052,7 +3070,7 @@ local function newLife(s)
     s.misses = 0
     s.baimUntil = 0
     s.fdUntil = 0
-    s.duckN = 0
+    s.duckN, s.duckT, s.duck, s.fd = 0, 0, false, false
     s.hyp = 0
     s.directOff = nil
     s.directUntil = nil
@@ -3092,17 +3110,55 @@ function Resolver.writePlist(player, key, value)
     return true
 end
 
+-- The engine gives Override yaw priority over Override yaw offset and treats
+-- Force body yaw value as relative unless an absolute flag is set. Both modes
+-- therefore write the resolved world yaw to the explicit absolute key.
+function Resolver.fastYawSet(s, p, yaw)
+    if s == nil or plist_get == nil or type(yaw) ~= "number" then return false end
+    local ok, current = pcall(plist_get, p, "Override yaw")
+    if not ok then return false end
+    if not s.fastYawOwned then
+        s.fastYawSaved = current
+    elseif current ~= s.fastYawLast then
+        -- Preserve an intervening external edit when we reassert our value.
+        s.fastYawSaved = current
+    end
+    if current ~= yaw and not Resolver.writePlist(p, "Override yaw", yaw) then return false end
+    s.fastYawOwned, s.fastYawLast = true, yaw
+    return true
+end
+
+function Resolver.fastYawRestore(s, p)
+    if s == nil or not s.fastYawOwned then return end
+    if p ~= nil and plist_get ~= nil then
+        local ok, current = pcall(plist_get, p, "Override yaw")
+        if ok and current == s.fastYawLast then
+            Resolver.writePlist(p, "Override yaw", s.fastYawSaved)
+        end
+    end
+    s.fastYawOwned, s.fastYawLast, s.fastYawSaved = false, nil, nil
+end
+
 local function applyOverrides(s, p, force, ang, pf, pv, baim, safe, now, isTarget)
     if s.saved == nil then snapshot(s, p) end
+    if not force then
+        Resolver.fastYawRestore(s, p)
+        if Resolver.ownP == p and Resolver.ownLife == s.life then
+            Resolver.ownP, Resolver.ownKey, Resolver.ownYaw, Resolver.ownLife = nil, nil, nil, nil
+        end
+    end
     local refresh = now >= s.refreshAt
     if refresh then s.refreshAt = now + (s.aForce and 1.6 or 0.45) + math_random() * 0.1 end
 
     if force then
         local lead = 0
-        if isTarget and s.yawVel ~= nil and math_abs(s.yawVel) > 0.4 then
-            lead = clamp(s.yawVel * (Resolver.leadTicks or 2), -24, 24)
+        if isTarget and not s.jitter and not s.fd and not s.defActive
+            and s.yawVel ~= nil and math_abs(s.yawVel) > 0.4 then
+            -- Avoid adding a large second extrapolation on top of solver lead.
+            lead = clamp(s.yawVel * (Resolver.leadTicks or 2), -8, 8)
         end
         local y = math_floor((ang + lead) * 0.5 + 0.5) * 2
+        s.writeLead = lead
         if s.aYaw ~= y or refresh then Resolver.verify(p, s, y, now) end
         local first = refresh or not s.aForce
         if first then
@@ -3136,10 +3192,12 @@ local function applyOverrides(s, p, force, ang, pf, pv, baim, safe, now, isTarge
         if first then
             if Resolver.writePlist(p, K_FORCE, true) then s.aForce = true end
         end
+        Resolver.fastYawSet(s, p, y)
     elseif s.aForce then
         if Resolver.writePlist(p, K_FORCE, false) then
             s.aForce = false
             s.aYaw = nil
+            s.writeLead = 0
         end
     end
 
@@ -3159,7 +3217,9 @@ local function applyOverrides(s, p, force, ang, pf, pv, baim, safe, now, isTarge
     end
 
     local saved = s.saved
-    local bv = baim and "Force" or saved[1]
+    -- Suppress an existing per-player force-body preference while the
+    -- resolver owns the target policy; restore it when released.
+    local bv = (cfg.res == true and "Off") or (baim and "Force" or saved[1])
     if s.aBaim ~= bv or (refresh and baim) then
         if Resolver.writePlist(p, K_BAIM, bv) then s.aBaim = bv end
     end
@@ -3171,9 +3231,16 @@ end
 
 local function release(s)
     local saved = s.saved
-    if saved == nil then return end
     local p = s.player
-    if s.aPF and API3.resetpl ~= nil and p ~= nil then pcall(API3.resetpl, p) end
+    Resolver.fastYawRestore(s, p)
+    if saved == nil then
+        if s.pd ~= nil and p ~= nil and API3.resetpp ~= nil then pcall(API3.resetpp, p) end
+        s.pd = nil
+        return
+    end
+    -- reset_player clears yaw as well as pitch; clear pitch only when owned.
+    if (s.aPF or s.pd ~= nil) and API3.resetpp ~= nil and p ~= nil then pcall(API3.resetpp, p) end
+    s.pd = nil
     if s.aForce then pcall(plist_set, p, K_FORCE, false) end
     if s.dormPrio then
         s.dormPrio = false
@@ -3181,7 +3248,10 @@ local function release(s)
     end
     s.dormant = false
     if s.aPF then pcall(plist_set, p, K_PF, false) end
-    if s.aBaim ~= saved[1] then pcall(plist_set, p, K_BAIM, saved[1]) end
+    if s.aBaim ~= saved[1] then
+        local ok, current = pcall(plist_get, p, K_BAIM)
+        if ok and current == s.aBaim then pcall(plist_set, p, K_BAIM, saved[1]) end
+    end
     if s.aSafe ~= saved[2] then pcall(plist_set, p, K_SAFE, saved[2]) end
     s.saved = nil
     s.aForce = false
@@ -3367,10 +3437,10 @@ function Resolver.nTeach(s, bucket, off, hit, headW)
     if hit then
         local w = headW
         nBump(m.logP, off, 3.2 * w, 9)
-        nBump(Resolver.nGlobal, off, 1.4 * w, 11)
-        if s.nMem ~= nil then
+        if string_sub(bucket, 1, 2) ~= "FD" then nBump(Resolver.nGlobal, off, 1.4 * w, 11) end
+        if s.nMem ~= nil and string_sub(bucket, 1, 2) ~= "FD" then
             for b2, m2 in pairs(s.nMem) do
-                if b2 ~= bucket and not string_find(b2, "+", 1, true) and not string_find(b2, "-", 1, true) then
+                if b2 ~= bucket and string_sub(b2, 1, 2) ~= "FD" and not string_find(b2, "+", 1, true) and not string_find(b2, "-", 1, true) then
                     m2.cacheTick = -1000
                     nBump(m2.logP, off, 1.1 * w, 11)
                 end
@@ -3403,10 +3473,10 @@ function Resolver.nTeach(s, bucket, off, hit, headW)
         nRenorm(m.logP)
         if m.ban == nil then m.ban = {} end
         m.ban[nb] = (Resolver.tickN or 0) + 256
-        nBump(Resolver.nGlobal, off, -0.5, 22)
-        if s.nMem ~= nil then
+        if string_sub(bucket, 1, 2) ~= "FD" then nBump(Resolver.nGlobal, off, -0.5, 22) end
+        if s.nMem ~= nil and string_sub(bucket, 1, 2) ~= "FD" then
             for b2, m2 in pairs(s.nMem) do
-                if b2 ~= bucket and not string_find(b2, "+", 1, true) and not string_find(b2, "-", 1, true) then
+                if b2 ~= bucket and string_sub(b2, 1, 2) ~= "FD" and not string_find(b2, "+", 1, true) and not string_find(b2, "-", 1, true) then
                     m2.cacheTick = -1000
                     nBump(m2.logP, off, -0.8, 22)
                 end
@@ -3497,7 +3567,7 @@ function Resolver.nSolve(s, bucket, sig, tickN)
     if pScale < 0.05 then pScale = 0.05 end
     local explore = (m.strk or 0) * 0.5
     if explore > 2.6 then explore = 2.6 end
-    local live, bel, maxLog = {}, {}, -1e9
+    local bel, maxLog = {}, -1e9
     for i = 1, NB_N do
         local ang = NB_BINS[i]
         local lp = m.logP[i]
@@ -3544,15 +3614,7 @@ function Resolver.nSolve(s, bucket, sig, tickN)
         end
         bel[i] = lp
         if lp > maxLog then maxLog = lp end
-        if explore > 0 and (m.tried == nil or (m.n or 0) - (m.tried[i] or -100) >= 6) then
-            local shape = 1
-            if m.lastOff ~= nil then
-                local dd2 = (ang - m.lastOff) / 18
-                shape = math.exp(-dd2 * dd2)
-            end
-            lp = lp + explore * shape
-        end
-        live[i] = lp
+
     end
     local P, sumP = {}, 0
     for i = 1, NB_N do
@@ -3564,7 +3626,6 @@ function Resolver.nSolve(s, bucket, sig, tickN)
     local entropy = 0
     for i = 1, NB_N do
         local pi = P[i] / sumP
-        P[i] = pi
         if pi > 1e-6 then entropy = entropy - pi * math.log(pi) end
     end
     local conf = clamp((1 - entropy / NB_LN) * 100, 0, 99)
@@ -3831,13 +3892,14 @@ local function updateEnemy(s, p, now, tickN, isTarget, full, doResolve, lethalTh
     end
     yaw = (yaw + 180) % 360 - 180
     lby = (lby + 180) % 360 - 180
-    if s.prevYaw ~= nil then
-        local dv = wrap180(yaw - s.prevYaw)
+    local prev = s.prevYaw
+    if now - s.lastSample > 0.5 then prev = nil end
+    if prev ~= nil then
+        local dv = wrap180(yaw - prev)
         if math_abs(dv) < 45 then
             s.yawVel = (s.yawVel or 0) * 0.7 + dv * 0.3
         end
     end
-    s.prevYaw = yaw
     if pitch > 89 then pitch = 89 elseif pitch < -89 then pitch = -89 end
     if type(speed) ~= "number" then speed = 0 end
     if type(dd) ~= "number" or dd - dd ~= 0 then
@@ -3855,7 +3917,6 @@ local function updateEnemy(s, p, now, tickN, isTarget, full, doResolve, lethalTh
     s.ctx = ctx
     s.lastSample = now
 
-    local prev = s.prevYaw
     if prev ~= nil then
         local d = (yaw - prev + 180) % 360 - 180
         if d >= 25 or d <= -25 then
@@ -3925,7 +3986,7 @@ local function updateEnemy(s, p, now, tickN, isTarget, full, doResolve, lethalTh
 
     if duck ~= s.duck then
         s.duck = duck
-        if now - s.duckT > 1.2 then
+        if s.duckN == 0 or now < s.duckT or now - s.duckT > 1.2 then
             s.duckT = now
             s.duckN = 1
         else
@@ -3938,6 +3999,10 @@ local function updateEnemy(s, p, now, tickN, isTarget, full, doResolve, lethalTh
         end
     end
     local fd = now < s.fdUntil
+    if fd and not s.fd then
+        s.fastDirect, s.directOff, s.directUntil = false, nil, nil
+        s.hitOff, s.hitBucket, s.fastHitAt = nil, nil, nil
+    end
 
     local sig = Resolver.aaSig(s, dd, jitter, yaw, prev)
     if s.sig == nil then
@@ -4172,48 +4237,41 @@ local function updateEnemy(s, p, now, tickN, isTarget, full, doResolve, lethalTh
             s.lbyWin = false
         end
     end
-    local bucket = ctx == 4 and "AIR" or (ctx == 3 and "DUCK" or (ctx == 2 and "MOVE" or "STAND"))
+    -- Repeated crouch transitions are only a suspicion, not proof of fake duck.
+    -- Keep a separate model so alternating pose does not contaminate STAND/DUCK.
+    local bucket = fd and "FD" or (ctx == 4 and "AIR" or (ctx == 3 and "DUCK" or (ctx == 2 and "MOVE" or "STAND")))
     local legit = false
-    if now < (Resolver.legitHold or 0) then Resolver.legitOK = true end
+    if Resolver.legitOK == false and now >= (Resolver.legitHold or 0) then Resolver.legitOK = true end
     if Resolver.legitOK and not jitter and not hasDelta and dd < 5 and dd > -5 and now >= s.suspectUntil then
         local e = (lby - yaw + 180) % 360 - 180
         if e < 12 and e > -12 and (tw == nil or (tw < 5 and tw > -5)) then legit = true end
     end
-    if not legit and not jitter and math_abs(dd) < 3 and math_abs((lby - yaw + 180) % 360 - 180) < 4 then
+    if Resolver.legitOK and not legit and now >= s.suspectUntil and not jitter and math_abs(dd) < 3 and math_abs((lby - yaw + 180) % 360 - 180) < 4 then
         legit = true
     end
-    if (s.magMedian or 99) < 4 and s.gapN ~= nil and s.gapN >= 8 and not jitter then legit = true end
+    if Resolver.legitOK and now >= s.suspectUntil and (s.magMedian or 99) < 4 and s.gapN ~= nil and s.gapN >= 8 and not jitter then legit = true end
 
     if cfg.res_pitchdesync ~= true and s.pd ~= nil then
-        if plist_set ~= nil then
+        -- A numeric Force pitch value turns Force pitch back on in this engine.
+        if API3.resetpp ~= nil then
+            pcall(API3.resetpp, p)
+        elseif plist_set ~= nil then
+            pcall(plist_set, p, "Force pitch value", nil)
             pcall(plist_set, p, "Force pitch", false)
-            pcall(plist_set, p, "Force pitch value", 0)
         end
-        if API3.resetpp ~= nil then pcall(API3.resetpp, p) end
         s.pd = nil
-    elseif cfg.res_pitchdesync == true and isTarget then
-        local want = -89
-        if s.pdSeq ~= nil and s.pdSeq % 7 == 0 then want = 89 end
-        s.pdSeq = (s.pdSeq or 0) + 1
-        if s.pd ~= want or now >= (s.pdAt or 0) then
-            s.pd = want
-            s.pdAt = now + 1.0
-            if plist_set ~= nil then
-                pcall(plist_set, p, "Force pitch", true)
-                pcall(plist_set, p, "Force pitch value", want)
-            end
-            if API3.setpp ~= nil then pcall(API3.setpp, p, want) end
-            R.pitchForce = (R.pitchForce or 0) + 1
-        end
+
     end
 
-    if s.fastDirect and (cfg.fast_res ~= true or jitter or s.defActive or s.flick
+    if s.fastDirect and (jitter or fd or s.defActive or s.flick
         or s.directKey ~= bucket or now >= (s.directUntil or 0)) then
         s.fastDirect, s.directOff, s.directUntil = false, nil, nil
     end
     local hyp, ang = 0, yaw
     if legit then
         ang = wrap180(ref)
+        s.nBucket, s.nKey = bucket, bucket
+        s.lead = 0
     else
         hyp = 1
         local lead = 0
@@ -4226,10 +4284,11 @@ local function updateEnemy(s, p, now, tickN, isTarget, full, doResolve, lethalTh
             end
             s.lead = lead
         end
-        if cfg.fast_res == true then s.lead = lead end
-        if s.directOff ~= nil and s.directUntil ~= nil and now < s.directUntil
+        s.lead = lead
+        if not fd and s.directOff ~= nil and s.directUntil ~= nil and now < s.directUntil
             and (s.directKey == nil or s.directKey == bucket) then
             ang = wrap180(lby + s.directOff + lead)
+            s.nBucket, s.nKey = bucket, bucket
             s.nTag = "NEU:DIR"
         else
             local animOff, torsoOff = nil, nil
@@ -4331,7 +4390,7 @@ local function updateEnemy(s, p, now, tickN, isTarget, full, doResolve, lethalTh
     s.sampleAt = now
 
     local pf, pv = false, 0
-    if not legit and hn >= 8 then
+    if cfg.res_pitchdesync == true and not legit and hn >= 8 then
         local c1, c2, c3 = pbc[1], pbc[2], pbc[3]
         local mj, mc = 1, c1
         if c2 > mc then mj = 2; mc = c2 end
@@ -4381,10 +4440,12 @@ function Resolver.staticRead(s, now)
     local n = s.yawN or 0
     if h == nil or n < 6 then return false end
     local mx, mn, mean = -9999, 9999, 0
-    local c = 0
+    local c, anchor = 0, nil
     for i = 1, 16 do
         local v = h[i]
         if v ~= nil then
+            if anchor == nil then anchor = v end
+            v = anchor + wrap180(v - anchor)
             c = c + 1
             mean = mean + v
             if v > mx then mx = v end
@@ -4394,7 +4455,7 @@ function Resolver.staticRead(s, now)
     if c < 6 then return false end
     mean = mean / c
     s.feetSpread = mx - mn
-    s.feetMean = mean
+    s.feetMean = wrap180(mean)
     s.staticMask = (mx - mn) < 12 and math_abs(s.rotRate or 0) < 60
     s.maskNone = s.staticMask and math_abs(s.eyeGap or 999) < 6
     return s.staticMask
@@ -4497,7 +4558,10 @@ function Resolver.verify(p, s, ang, now, force)
         end
     end
     if Resolver.writePlist(p, K_OFF, 0) and s ~= nil then s.aOff = true end
-    if API3.getprop ~= nil and s ~= nil and type(s.aYaw) == "number" then
+    if s ~= nil then Resolver.fastYawSet(s, p, y) end
+    if API3.getprop ~= nil and s ~= nil and type(s.aYaw) == "number"
+        and now >= (s.propNext or 0) then
+        s.propNext = now + 0.5
         local ok, v = pcall(API3.getprop, p, "resolved_yaw")
         if ok and type(v) == "number" then
             s.propYaw = v
@@ -4673,10 +4737,17 @@ function Resolver.tickBody(now, tickN)
     local stride = R.slow and R.stride or 1
     if tickN % 32 == 0 then R.slow = (R.cost or 0) > 0.0016 end
     local target = nil
-    if R.ownP ~= nil and R.ownYaw ~= nil and R.ownLife ~= nil and tickN % 2 == 0 then
+    if not doResolve and R.ownP ~= nil then
+        Resolver.dropOwnership()
+        for _, st in pairs(states) do Resolver.fastYawRestore(st, st.player) end
+    end
+    if doResolve and R.ownP ~= nil and R.ownYaw ~= nil and R.ownLife ~= nil and tickN % 2 == 0 then
         local so = R.states[R.ownKey]
-        if so ~= nil and so.life == R.ownLife and R.ownP == so.player then
+        if so ~= nil and so.life == R.ownLife and R.ownP == so.player
+            and so.key == tkey and so.legit ~= true and so.aForce == true then
             pcall(Resolver.verify, R.ownP, so, R.ownYaw, now, true)
+        else
+            Resolver.dropOwnership()
         end
     end
     local heavy = (R.cost or 0) <= 0.0025
@@ -4788,11 +4859,14 @@ end
 function Resolver.releasePitch(s)
     if s == nil or s.pd == nil then return end
     s.pd = nil
-    if s.player ~= nil and plist_set ~= nil then
-        pcall(plist_set, s.player, "Force pitch", false)
-        pcall(plist_set, s.player, "Force pitch value", 0)
+    if s.player ~= nil then
+        if API3.resetpp ~= nil then
+            pcall(API3.resetpp, s.player)
+        elseif plist_set ~= nil then
+            pcall(plist_set, s.player, "Force pitch value", nil)
+            pcall(plist_set, s.player, "Force pitch", false)
+        end
     end
-    if s.player ~= nil and API3.resetpp ~= nil then pcall(API3.resetpp, s.player) end
 end
 
 function Resolver.dropOwnership()
@@ -4810,9 +4884,8 @@ function Resolver.releaseAll()
     for _, s in pairs(R.states) do release(s) end
 end
 
--- The game applies rage hitboxes globally, not per enemy. Stay head-only
--- unless exactly one known living enemy exists and an individual body part
--- is predicted lethal. This is conservative, but cannot guarantee server damage.
+-- The engine uses a global hitbox override. Do not infer a per-target
+-- guarantee when several players can be selected in the same engine pass.
 Resolver.boxPolicy = { owned = false, saved = nil, last = nil }
 function Resolver.sameBoxes(a, b)
     if type(a) ~= "table" or type(b) ~= "table" or #a ~= #b then return false end
@@ -4846,29 +4919,24 @@ function Resolver.updateBoxes(enabled)
         B.saved = current
         B.owned = true
     end
+    -- Reuse this tick's resolver roster instead of rebuilding expensive
+    -- entity.get_info snapshots for every opponent a second time.
     local wanted = { "Head" }
-    local okEnemies, enemies = pcall(get_enemies)
-    local only, hp, valid = nil, nil, okEnemies and type(enemies) == "table"
-    if valid then
-        for i = 1, #enemies do
-            local okI, info = pcall(get_info, enemies[i])
-            if not okI or type(info) ~= "table" or type(info.health) ~= "number" then
-                valid = false
-                break
-            end
-            if info.is_alive ~= false and info.health > 0 then
-                if only ~= nil then valid = false break end
-                only, hp = enemies[i], info.health
-            end
-        end
-    end
-    if valid and only ~= nil and has(rage, "get_damage") and has(client, "eye_position") then
+    local R = Resolver
+    local target = R.target
+    if target == nil and R.liveN == 1 then target = R.live[1] end
+    if target ~= nil and target.alive == true and target.player ~= nil
+        and target.seen == R.lastTick and has(rage, "get_damage") and has(client, "eye_position") then
         local okEye, eye = pcall(client.eye_position)
         if okEye and isVec(eye) then
-            for _, part in ipairs({ { "chest", "UpperTorso" }, { "pelvis", "LowerTorso" } }) do
-                local okD, damage = pcall(rage.get_damage, eye, only, part[1])
-                if okD and type(damage) == "number" and damage == damage and damage >= hp + 1 then
-                    wanted[#wanted + 1] = part[2]
+            local okH, headDamage = pcall(rage.get_damage, eye, target.player, "head")
+            if okH and type(headDamage) == "number" and headDamage == headDamage and headDamage <= 0 then
+                local okC, chestDamage = pcall(rage.get_damage, eye, target.player, "chest")
+                if okC and type(chestDamage) == "number" and chestDamage == chestDamage and chestDamage > 0 then
+                    -- A single target permits chest-only; with many targets,
+                    -- keep head enabled because this override affects them all.
+                    if R.liveN == 1 then wanted = { "UpperTorso" }
+                    else wanted = { "Head", "UpperTorso" } end
                 end
             end
         end
@@ -4884,9 +4952,24 @@ function Resolver.result(rec, hit, head, resolverMiss, now)
     local R = Resolver
     local s = rec.s
     if s == nil or s.life ~= rec.life or R.states[s.key] ~= s then return end
+    if rec.fd and not hit and resolverMiss then
+        -- Duck rollback may change vertical hitbox position independently of yaw.
+        R.misses = R.misses + 1
+        R.fdUncertain = (R.fdUncertain or 0) + 1
+        R.dirty = true
+        return
+    end
     if rec.hyp == 0 then
         if not rec.legit then return end
         if resolverMiss then
+            -- A server-labelled resolver miss is evidence against the initial
+            -- no-AA hypothesis, not proof that the next chosen angle will hit.
+            if type(rec.ang) == "number" and type(rec.lby) == "number" then
+                local bucket = rec.nBucket or s.nKey or s.nBucket or "STAND"
+                local off = wrap180(rec.ang - rec.lby - (rec.lead or 0))
+                if rec.mode == "Adaptive" then Resolver.altTeach(s, bucket, off, false, 0)
+                else Resolver.nTeach(s, bucket, off, false, 0) end
+            end
             s.legitMiss = s.legitMiss + 1
             local hold = 10 * s.legitMiss
             if hold > 120 then hold = 120 end
@@ -4909,7 +4992,8 @@ function Resolver.result(rec, hit, head, resolverMiss, now)
         return
     end
     local bucket = rec.nBucket or s.nKey or s.nBucket or "STAND"
-    local usedOff = wrap180(rec.ang - rec.lby)
+    -- Teach the underlying hypothesis, not the temporary motion lead.
+    local usedOff = wrap180(rec.ang - rec.lby - (rec.lead or 0))
     if hit then
         local w = 0
         if head then w = 1 elseif isBody(rec.hitbox) then w = 0.4 end
@@ -4920,25 +5004,20 @@ function Resolver.result(rec, hit, head, resolverMiss, now)
         if head then
             R.hits = R.hits + 1
             Resolver.nHits = Resolver.nHits + 1
-            local cleanOff = wrap180(usedOff - (rec.lead or 0))
-            if s.hitOff ~= nil and math_abs(wrap180(cleanOff - s.hitOff)) <= 12 and s.hitBucket == bucket
-                and (cfg.fast_res ~= true or (not s.jitter and not s.defActive and not s.flick
-                    and now - (s.fastHitAt or -1000) <= 1.5)) then
+            local cleanOff = usedOff
+            if not rec.fd and not s.fd and not s.jitter and not s.defActive and not s.flick
+                and s.hitOff ~= nil and math_abs(wrap180(cleanOff - s.hitOff)) <= 12
+                and s.hitBucket == bucket and now >= (s.fastHitAt or now)
+                and now - (s.fastHitAt or -1000) <= 1.5 then
                 s.directOff = cleanOff
                 s.directKey = bucket
-                s.directUntil = now + 6
-                s.fastDirect = false
-            end
-            s.hitOff = cleanOff
-            s.hitBucket = bucket
-            if cfg.fast_res == true then s.fastHitAt = now end
-            if cfg.fast_res == true and not s.jitter and not s.defActive and not s.flick
-                and not s.fastDirect and (s.directUntil == nil or now >= s.directUntil) then
-                -- Single-hit fast lock is intentionally short and provisional.
-                s.directOff = cleanOff
-                s.directKey = bucket
-                s.directUntil = now + 1.25
+                s.directUntil = now + (cfg.fast_res == true and 1.25 or 2.5)
                 s.fastDirect = true
+            end
+            if rec.fd or s.fd then
+                s.hitOff, s.hitBucket, s.fastHitAt = nil, nil, nil
+            else
+                s.hitOff, s.hitBucket, s.fastHitAt = cleanOff, bucket, now
             end
             s.misses = 0
             s.streak = 0
@@ -4949,7 +5028,7 @@ function Resolver.result(rec, hit, head, resolverMiss, now)
         return
     end
     if not resolverMiss then return end
-    if s.directOff ~= nil and math_abs(wrap180(usedOff - (s.directOff + (rec.lead or 0)))) <= 12 then
+    if s.directOff ~= nil and math_abs(wrap180(usedOff - s.directOff)) <= 12 then
         s.directOff = nil
         s.directUntil = nil
         s.hitOff = nil
@@ -5127,6 +5206,7 @@ function Shots.fire(id, s, name, hitbox, point, now)
     rec.text = nil
     rec.vpos = nil
     rec.arms = nil
+    rec.fd = false
     if s ~= nil then rec.vpos = s.pos end
     if id ~= nil then
         S.byId[id] = rec
@@ -5138,7 +5218,7 @@ function Shots.fire(id, s, name, hitbox, point, now)
         rec.hyp = s.hyp
         rec.ctx = s.ctx
         rec.rev = s.rev[s.ctx]
-        rec.ang = s.ang
+        rec.ang = s.aForce and type(s.aYaw) == "number" and s.aYaw or s.ang
         rec.lby = s.lby
         rec.ref = s.ref
         rec.retry = s.hyp ~= 0 and s.pin == s.hyp and now < s.pinUntil
@@ -5154,8 +5234,9 @@ function Shots.fire(id, s, name, hitbox, point, now)
             end
         end
         rec.nBucket = s.nKey or s.nBucket
+        rec.fd = s.fd == true
         rec.mode = cfg.res_mode
-        rec.lead = s.lead or 0
+        rec.lead = (s.lead or 0) + (s.writeLead or 0)
         if s.hyp ~= 0 then rec.text = Resolver.describe(s) end
         return rec
     else
@@ -5190,7 +5271,14 @@ function Shots.take(id, s, now)
     return rec
 end
 
-local REASONS = { resolver = true, spread = true, occlusion = true, death = true, unknown = true, ["?"] = true }
+local REASONS = { resolver = true, spread = true, occlusion = true, death = true, lagcomp = true, unknown = true, ["?"] = true }
+local function isReasonText(v)
+    if type(v) ~= "string" then return false end
+    local r = string_lower(v)
+    if REASONS[r] then return true end
+    local prefix = string.match(r, "^([%a]+)%s*[%[(]")
+    return prefix ~= nil and REASONS[prefix] == true
+end
 
 local function field(t, k) return t[k] end
 get = function(t, k)
@@ -5225,7 +5313,7 @@ readEvent = function(a, b, c, d)
     end
     Config.EV.target = a
     if type(b) == "string" then
-        if REASONS[string_lower(b)] then Config.EV.reason = b else Config.EV.hitbox = b end
+        if isReasonText(b) then Config.EV.reason = b else Config.EV.hitbox = b end
     elseif type(b) == "number" then
         Config.EV.hitbox = b
     end
@@ -5861,8 +5949,82 @@ function aaReset()
     AA.stillAt, AA.statue = nil, false
 end
 
+-- set_roll changes the engine setting itself rather than a nullable override.
+-- Restore it only while the value still belongs to this script.
+function AA.releaseRoll()
+    local A = AA
+    if A.rollOwned and has(aa, "get_roll") and has(aa, "set_roll") then
+        local ok, current = pcall(aa.get_roll)
+        if ok and type(current) == "number" and current == A.rollLast then
+            pcall(aa.set_roll, A.rollSaved)
+        end
+    end
+    A.rollOwned, A.rollSaved, A.rollLast = false, nil, nil
+end
+
+function AA.rollTick()
+    local A = AA
+    if cfg.roll_exp ~= true or State.alive ~= true
+        or not has(aa, "set_roll") or not has(aa, "get_roll") then
+        AA.releaseRoll()
+        return
+    end
+    local ok, current = pcall(aa.get_roll)
+    if not ok or type(current) ~= "number" or current ~= current then return end
+    if not A.rollOwned then
+        A.rollSaved = current
+    elseif current ~= A.rollLast then
+        -- Respect a new value chosen by another writer when we later restore.
+        A.rollSaved = current
+    end
+    local value = cfg.roll_exp_angle
+    if type(value) ~= "number" or value ~= value then value = 15 end
+    value = clamp(math_floor(value + 0.5), -15, 15)
+    if current ~= value then
+        local wrote = pcall(aa.set_roll, value)
+        if not wrote then return end
+        local check, actual = pcall(aa.get_roll)
+        if not check or actual ~= value then return end
+    end
+    A.rollOwned, A.rollLast = true, value
+end
+
+-- A yaw pulse lasts until the next unchoked update, then returns to base yaw.
+-- It is a best effort: the API does not prove remote or server observation.
+function AA.flickYaw(tickN, sent)
+    local A = AA
+    if cfg.real_flick ~= true then
+        A.realFlickOn, A.realFlickNext, A.realFlickLast = false, nil, nil
+        return 180
+    end
+    local interval = cfg.real_flick_interval
+    if type(interval) ~= "number" then interval = 16 end
+    interval = clamp(math_floor(interval), 1, 64)
+    if A.realFlickLast ~= nil and tickN < A.realFlickLast then
+        A.realFlickOn, A.realFlickNext = false, nil
+    end
+    A.realFlickLast = tickN
+    if A.realFlickNext == nil then A.realFlickNext = tickN + interval end
+    if sent then
+        if A.realFlickOn then
+            A.realFlickOn = false
+            A.realFlickNext = tickN + interval
+        elseif tickN >= A.realFlickNext then
+            A.realFlickOn = true
+        end
+    end
+    if A.realFlickOn then
+        local angle = cfg.real_flick_angle
+        if type(angle) ~= "number" or angle ~= angle then angle = 180 end
+        return wrap180(180 + clamp(angle, -180, 180))
+    end
+    return 180
+end
+
 function AA.release()
     local A = AA
+    AA.releaseRoll()
+    A.realFlickOn, A.realFlickNext, A.realFlickLast = false, nil, nil
     if AA.clearAirLag ~= nil then AA.clearAirLag() end
     if A.owned or A.lagOwned then
         A.owned = false
@@ -6108,9 +6270,10 @@ end
 function aaTickBody(now, tickN)
     local A = AA
     if Contention ~= nil then Contention.bodyRuns = (Contention.bodyRuns or 0) + 1 end
+    if cfg.real_flick ~= true and A.realFlickNext ~= nil then AA.flickYaw(tickN, false) end
     local expOn = cfg.aa_statue == true or cfg.exp_pos == true
         or cfg.exp_pitch == true or cfg.exp_land == true or cfg.airlag == true
-        or cfg.def_breaker == true or cfg.exp_flick == true or cfg.exp_step == true
+        or cfg.def_breaker == true or cfg.exp_flick == true or cfg.real_flick == true or cfg.exp_step == true
         or cfg.exp_apex == true or cfg.exp_poison == true
         or cfg.autoinv == true or cfg.exp_defburst == true
         or cfg.exp_dodge == true or cfg.exp_blink == true or cfg.exp_freestand == true
@@ -6389,7 +6552,17 @@ function aaTickBody(now, tickN)
         end
         limL, limR = A.magL, A.magR
     elseif body == "LBY" then
-        limL, limR = 84, 58
+        -- Approximate a standing LBY-style cycle; this is not a server LBY command.
+        limL, limR = 84, 84
+        if State.grounded ~= false and (State.speed or 0) < 1.2 then
+            if A.lbyNext == nil then A.lbyNext = now + 0.22 end
+            if now >= A.lbyNext then
+                A.side = not A.side
+                A.lbyNext = now + 1.1
+            end
+        else
+            A.lbyNext = nil
+        end
     elseif body == "Poison" then
         if sent or A.reroll then
             A.poison = not A.poison
@@ -6407,9 +6580,7 @@ function aaTickBody(now, tickN)
     end
     A.reroll = false
     local inv = A.side
-    if body == "LBY" and (now % 1.1) < 0.12 then
-        inv = not inv
-    end
+    if body ~= "LBY" then A.lbyNext = nil end
     if cfg.exp_step == true and has(aa, "get_turn_state") then
         local okS, stepping = pcall(aa.get_turn_state)
         if okS and stepping == true and not A.stepWas then
@@ -6561,7 +6732,7 @@ function aaTickBody(now, tickN)
     end
 
     setBodyYaw(true)
-    setYaw(180, "camera")
+    setYaw(AA.flickYaw(tickN, sent), "camera")
     setModifier("Disabled")
     setLimits(limL, limR)
     setInverter(inv)
@@ -6639,7 +6810,7 @@ function aaTickBody(now, tickN)
         setExtended(ext)
     end
 
-    if not A.checked and tickN - A.since >= 64 then
+    if not A.checked and cfg.real_flick ~= true and tickN - A.since >= 64 then
         A.checked = true
         if has(aa, "get_yaw") then
             local ok, v = pcall(aa.get_yaw)
@@ -7210,12 +7381,19 @@ function Indicators.stepLines(now)
             else
                 t.alpha = 0
             end
-            line.Visible = t.alpha > 0 or t.displayed ~= nil
-            if line.Visible then
-                -- Zoom/fade transition, keeping the list height stable.
-                line.TextTransparency = 1 - t.alpha
-                line.TextStrokeTransparency = 1 - 0.4 * t.alpha
-                line.TextSize = 8 + 2 * t.alpha
+            local visible = t.alpha > 0 or t.displayed ~= nil
+            if t.lastVisible ~= visible then
+                line.Visible = visible
+                t.lastVisible = visible
+            end
+            if visible then
+                -- Write only changed properties; animation timing is unchanged.
+                if t.lastAlpha ~= t.alpha then
+                    line.TextTransparency = 1 - t.alpha
+                    line.TextStrokeTransparency = 1 - 0.4 * t.alpha
+                    line.TextSize = 8 + 2 * t.alpha
+                    t.lastAlpha = t.alpha
+                end
                 if I.color[i] ~= t.color then
                     I.color[i] = t.color
                     line.TextColor3 = I.palette[t.color] or C_TEXT
@@ -7309,7 +7487,7 @@ function Indicators.render(now)
         local flags = nil
         if ts.baim then flags = ts.lethal and "LETHAL" or "BAIM" end
         if ts.safe then flags = flags and (flags .. "  SAFE") or "SAFE" end
-        if ts.fd then flags = flags and (flags .. "  FD") or "FD" end
+        if ts.fd then flags = flags and (flags .. "  FD?") or "FD?" end
         if flags ~= nil then
             n = n + 1
             I.setLine(n, flags, 2)
@@ -9208,8 +9386,177 @@ function Fx.hatDraw(now)
     end
 end
 
+-- Hand-held grenade preview, based on SharedEngine.q's launch and 64 Hz step.
+-- Recomputed at 8 Hz only while equipped; drawing uses a short sampled path.
+local Grenade = { nextAt = 0, points = nil, active = false, rayParams = nil, lastError = nil }
+Fx.grenade = Grenade
+
+function Grenade.isClip(instance)
+    local node = instance
+    for _ = 1, 32 do
+        if node == nil or node == workspace then break end
+        local name = node.Name
+        if node:GetAttribute("Clip") == true or (type(name) == "string" and string_find(string_lower(name), "clip", 1, true)) then return true end
+        node = node.Parent
+    end
+    return false
+end
+
+function Grenade.raycast(origin, delta, params)
+    local distance = delta.Magnitude
+    if distance < 0.0001 then return nil end
+    local unit = delta / distance
+    local start, remaining = origin, distance
+    for _ = 1, 8 do
+        local hit = workspace:Raycast(start, unit * remaining, params)
+        if hit == nil then return nil end
+        if not Grenade.isClip(hit.Instance) then return hit end
+        local used = (hit.Position - start).Magnitude + 0.02
+        remaining = remaining - used
+        if remaining <= 0.0001 then return nil end
+        start = hit.Position + unit * 0.02
+    end
+    return nil
+end
+
+function Grenade.simulate(eye, look, playerVelocity, kind, raycast)
+    local pitch = math.asin(clamp(look.Y, -1, 1))
+    local yaw = math_atan2(-look.X, -look.Z)
+    local pitchDeg = math.deg(pitch)
+    local angle = math.rad(pitchDeg + (90 - math_abs(pitchDeg)) * (2 / 15))
+    local cp = math_cos(angle)
+    local direction = Vector3.new(-math_sin(yaw) * cp, math_sin(angle), -math_cos(yaw) * cp)
+    if playerVelocity.Magnitude > 35 then playerVelocity = playerVelocity.Unit * 35 end
+    local pos = eye + direction * 1.25 + Vector3.new(0, -0.2, 0)
+    local velocity = direction * 62 + playerVelocity * 1.25
+    local points = { eye, pos }
+    local bounces = {}
+    local dt = 1 / 64
+    local steps = kind == "molotov" and 128 or 116
+    local lastHit = nil
+    for i = 1, steps do
+        local drag = 1 - 0.04 * dt
+        velocity = Vector3.new(velocity.X * drag, (velocity.Y - 23.48 * dt) * drag, velocity.Z * drag)
+        local delta = velocity * dt
+        local len = delta.Magnitude
+        if len < 0.0001 then break end
+        local hit = raycast(pos, delta * (1 + 0.35 / len))
+        local stopped = false
+        if hit ~= nil then
+            local n = hit.Normal
+            local dot = velocity:Dot(n)
+            if dot < 0 then
+                velocity = velocity * 0.65 - n * (dot * 1.1)
+                if n.Y >= 0.7 then
+                    local speed2 = velocity:Dot(velocity)
+                    if speed2 < 0.36 then
+                        velocity = Vector3.new(0, 0, 0)
+                        stopped = true
+                    elseif speed2 < 3.24 then
+                        velocity = (velocity - n * velocity:Dot(n)) * 0.3
+                    end
+                end
+            end
+            pos = hit.Position + n * 0.35
+            lastHit = hit.Position
+            if #bounces < 12 then bounces[#bounces + 1] = hit.Position end
+            if kind == "molotov" and n.Y >= 0.65 then
+                pos = hit.Position
+                stopped = true
+            end
+        else
+            pos = pos + delta
+        end
+        if i % 3 == 0 or hit ~= nil or stopped or i == steps then points[#points + 1] = pos end
+        if stopped then break end
+    end
+    if points[#points] ~= pos then points[#points + 1] = pos end
+    return points, pos, lastHit, bounces
+end
+
+function Grenade.update(now)
+    if cfg.grenade_trajectory ~= true then
+        Grenade.points, Grenade.active, Grenade.nextAt = nil, false, 0
+        return
+    end
+    if now < Grenade.nextAt then return end
+    Grenade.nextAt = now + 0.125
+    local okW, w = pcall(weapon.get_active)
+    if not okW or type(w) ~= "table" then Grenade.points, Grenade.active = nil, false return end
+    local id = string_lower(tostring(w.id or w.name or ""))
+    local typ = string_lower(tostring(w.type or w.category or ""))
+    local kind
+    if string_find(id, "molotov", 1, true) then kind = "molotov"
+    elseif id == "he" or string_find(id, "grenade", 1, true) or typ == "grenade" then kind = "he" end
+    if kind == nil then Grenade.points, Grenade.active = nil, false return end
+    local camera = workspace.CurrentCamera
+    if camera == nil then Grenade.points, Grenade.active = nil, false return end
+    local cf = camera.CFrame
+    local eye, look = cf.Position, cf.LookVector
+    if not isVec(eye) or not isVec(look) then Grenade.points, Grenade.active = nil, false return end
+    local v = Vector3.new(0, 0, 0)
+    if has(movement, "get_velocity") then
+        local okV, value = pcall(movement.get_velocity)
+        if okV and isVec(value) then v = value end
+    end
+    local params = Grenade.rayParams
+    if params == nil then
+        params = RaycastParams.new()
+        params.FilterType = Enum.RaycastFilterType.Exclude
+        Grenade.rayParams = params
+    end
+    local filter = {}
+    local character = LP and LP.Character
+    if character ~= nil then filter[#filter + 1] = character end
+    local characters = workspace:FindFirstChild("Characters")
+    if characters ~= nil then filter[#filter + 1] = characters end
+    params.FilterDescendantsInstances = filter
+    local points, last, hit, bounces = Grenade.simulate(eye, look, v, kind, function(a, d)
+        return Grenade.raycast(a, d, params)
+    end)
+    Grenade.points, Grenade.final, Grenade.lastHit = points, last, hit
+    Grenade.bounces, Grenade.kind = bounces, kind
+    Grenade.active = true
+end
+
+function Grenade.draw(now)
+    if cfg.grenade_trajectory ~= true then Grenade.update(now) return end
+    local ok, err = pcall(Grenade.update, now)
+    if not ok then
+        Grenade.points, Grenade.active = nil, false
+        Grenade.lastError = tostring(err)
+        Grenade.nextAt = now + 1
+        return
+    end
+    local pts = Grenade.points
+    if not Grenade.active or pts == nil or line == nil then return end
+    for i = 2, #pts do
+        local a, b = pts[i - 1], pts[i]
+        -- LineHandleAdornment thickness is in pixels, not world studs.
+        seg(a.X, a.Y, a.Z, b.X, b.Y, b.Z, 2, 0.95, Theme.accent)
+    end
+    if ring ~= nil then
+        local bounces = Grenade.bounces or {}
+        for i = 1, #bounces do
+            local p = bounces[i]
+            thinRing(p.X, p.Y + 0.04, p.Z, 0.35, 0.08, 0.85, Theme.light)
+        end
+        local endPos = Grenade.final
+        if endPos ~= nil then
+            local radius = Grenade.kind == "molotov" and cfg.grenade_fire_radius or cfg.grenade_he_radius
+            if type(radius) ~= "number" then radius = Grenade.kind == "molotov" and 10 or 18 end
+            radius = clamp(radius, 1, 60)
+            thinRing(endPos.X, endPos.Y, endPos.Z, radius, 0.14, 0.8, Theme.accent)
+            thinRing(endPos.X, endPos.Y + 0.02, endPos.Z, 0.45, 0.09, 0.9, Theme.light)
+        end
+    end
+end
+
 function Fx.render(now, dt)
     local F = Fx
+    local PK = Rage.aiPeekState
+    local peekVisible = PK ~= nil and PK.phase ~= nil and PK.phase ~= "idle" and PK.origin ~= nil
+    if F.n == 0 and cfg.hat ~= true and cfg.traj ~= true and cfg.grenade_trajectory ~= true and not peekVisible then return end
     if ring == nil and r3d ~= nil and type(r3d.ring) == "function" then
         ring = r3d.ring
         F.canRing = true
@@ -9218,7 +9565,15 @@ function Fx.render(now, dt)
         line = r3d.line
         F.canLine = true
     end
-    if not F.canRing then return end
+    if not F.canRing then
+        if F.canLine and cfg.grenade_trajectory == true then
+            FxBudget.used = 0
+            fxOpen = true
+            Grenade.draw(now)
+            fxOpen = false
+        end
+        return
+    end
     FxBudget.used = 0
     FxBudget.at = now
     fxOpen = true
@@ -9258,7 +9613,7 @@ function Fx.render(now, dt)
         F.n = n
     end
     Fx.hatDraw(now)
-    local PK = Rage.aiPeekState
+    Grenade.draw(now)
     if PK ~= nil and PK.phase ~= nil and PK.phase ~= "idle" and PK.origin ~= nil then
         local origin = PK.origin
         local home = Color3.fromRGB(110, 180, 255)
@@ -9463,7 +9818,7 @@ local function pushLog(hit, name, hitbox, damage, hp, reason, resolverMiss, rec,
     else
         local why = "unknown"
         if reason ~= nil then why = string_lower(tostring(reason)) end
-        if why == "?" then why = "resolver" end
+        if why == "?" then why = "unknown" end
         text = "Missed " .. who .. "'s " .. part .. " | " .. plain(why)
         console = "Missed " .. name .. "'s " .. part .. " due to " .. why
         if resolverMiss and rec ~= nil and rec.text ~= nil then
@@ -9689,7 +10044,7 @@ local function tickBody(now)
     if not Off.motion then
         if cfg.aa or cfg.fl or cfg.airhc or cfg.steps or cfg.aa_statue
             or cfg.exp_pos or cfg.exp_pitch or cfg.exp_land or cfg.airlag
-            or cfg.def_breaker or cfg.exp_flick or cfg.exp_step or cfg.exp_apex
+            or cfg.def_breaker or cfg.exp_flick or cfg.real_flick or cfg.exp_step or cfg.exp_apex
             or cfg.exp_poison or cfg.autoinv or cfg.exp_defburst
             or cfg.exp_dodge or cfg.exp_blink or cfg.exp_freestand then
             S.stage = "motion"
@@ -9714,9 +10069,15 @@ local function tickBody(now)
         Resolver.releaseAll()
     end
     -- Apply after the resolver has refreshed enemy state and before AA.
-    pcall(Resolver.updateBoxes, cfg.res == true and not Off.resolver)
+    local okBoxes, boxError = pcall(Resolver.updateBoxes, cfg.res == true and not Off.resolver)
+    if not okBoxes then
+        Resolver.boxFaults = (Resolver.boxFaults or 0) + 1
+        Resolver.lastBoxFault = tostring(boxError)
+        if Resolver.boxFaults <= 3 then report("hitbox policy", boxError) end
+    end
     if not Off.aa then
         S.stage = "aa"
+        AA.rollTick()
         AA.tick(now, tickN)
     end
     if (cfg.jump or cfg.steps) and not Off.fx then
@@ -9865,8 +10226,6 @@ local function onPaint(dt)
     S.paintBusy = true
     S.paintStart = now
     Gov.feed(dt, now)
-    local i0 = nil
-    local i0 = nil
     local ok, err = pcall(paintBody, dt, now)
     S.paintBusy = false
     if not ok then
