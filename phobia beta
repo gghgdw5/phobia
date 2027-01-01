@@ -1,6 +1,6 @@
 local Config = {}
 local Chat = {}
-PHOBIA_BUILD = "b11"
+PHOBIA_BUILD = "b12"
 PHOBIA_REV = 18
 local Resolver, AA, EXTR, ACC, Keys, K_FORCE, K_YAW, K_OFF, K_PF, K_PV, K_BAIM, K_SAFE
 local math_abs, math_floor, math_ceil = math.abs, math.floor, math.ceil
